@@ -1,5 +1,6 @@
 import { ajouterJours } from '@/domain/dates'
 import { db } from './db'
+import { serveurConfigure } from './sync/supabase'
 import { contacts, contactVide, type DonneesContact } from './repositories/contacts'
 import { campagnes } from './repositories/communication'
 import { evenements, evenementVide } from './repositories/evenements'
@@ -219,7 +220,8 @@ export async function initialiserDemo(): Promise<void> {
   if (!(await db.meta.get(CLE_INITIALISE))) {
     const maintenant = new Date().toISOString()
     await db.meta.bulkPut([{ cle: CLE_INITIALISE, valeur: maintenant }, ...series.map(([cle]) => ({ cle, valeur: maintenant }))])
-    if ((await contacts.compter()) === 0) {
+    // Version de l'agence (avec serveur) : on démarre vide, sans contacts fictifs.
+    if (!serveurConfigure && (await contacts.compter()) === 0) {
       await contacts.creerPlusieurs(contactsDemo(), { demo: true })
       for (const [, creer] of series) await creer()
     }
