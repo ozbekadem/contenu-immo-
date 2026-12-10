@@ -4,6 +4,7 @@ import { messageErreur, useAuth } from '@/app/auth'
 import { classesBouton } from '@/components/ui/Bouton'
 import { Champ, Saisie } from '@/components/ui/Champ'
 import { supabase } from '@/data/sync/supabase'
+import { BoutonAide } from '@/features/aide/Aide'
 import logo from '@/assets/logo.svg'
 
 function Cadre({ titre, sousTitre, children }: { titre: string; sousTitre: string; children: React.ReactNode }) {
@@ -17,7 +18,10 @@ function Cadre({ titre, sousTitre, children }: { titre: string; sousTitre: strin
           <p className="mt-1 text-sm font-medium text-doux">{sousTitre}</p>
         </div>
         <div className="rounded-3xl bg-surface p-5 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord">{children}</div>
-        <p className="mt-6 text-center text-xs text-doux">Données hébergées en Europe</p>
+        <div className="mt-4 flex justify-center">
+          <BoutonAide chemin="connexion" variante="texte" />
+        </div>
+        <p className="mt-4 text-center text-xs text-doux">Données hébergées en Europe</p>
       </div>
     </div>
   )

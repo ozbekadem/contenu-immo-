@@ -32,6 +32,7 @@ const MarchePage = lazy(() => import('@/features/marche/MarchePage'))
 const AgendaPage = lazy(() => import('@/features/agenda/AgendaPage'))
 const SessionPage = lazy(() => import('@/features/session/SessionPage'))
 const ArgumentairesPage = lazy(() => import('@/features/argumentaires/ArgumentairesPage'))
+const AidePage = lazy(() => import('@/features/aide/Aide'))
 
 export const routes: RouteObject[] = [
   {
@@ -61,6 +62,7 @@ export const routes: RouteObject[] = [
       { path: 'import-export', element: <ImportExportPage /> },
       { path: 'installer', element: <InstallerPage /> },
       { path: 'parametres', element: <ParametresPage /> },
+      { path: 'aide', element: <AidePage /> },
       { path: '*', element: <AujourdhuiPage /> },
     ],
   },

@@ -2,6 +2,7 @@ import {
   BarChart3,
   Building2,
   CalendarDays,
+  CircleHelp,
   Download,
   Home,
   LineChart,
@@ -40,4 +41,5 @@ export const MODULES: (EntreeNav & { description: string })[] = [
   { chemin: '/import-export', libelle: 'Import, export, sauvegarde', icone: Download, description: 'CSV, Excel, sauvegardes JSON' },
   { chemin: '/installer', libelle: "Installer l'application", icone: Smartphone, description: 'Guide iPhone et Android' },
   { chemin: '/parametres', libelle: 'Paramètres', icone: Settings, description: 'Apparence, seuils, notifications' },
+  { chemin: '/aide', libelle: 'Aide', icone: CircleHelp, description: 'Mode d’emploi et questions fréquentes' },
 ]

@@ -2,6 +2,7 @@ import { Camera } from 'lucide-react'
 import { Suspense, useEffect } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { IndicateurSync } from '@/components/IndicateurSync'
+import { BoutonAide } from '@/features/aide/Aide'
 import { MenuContactGlobal, RetourAction } from '@/features/actions/Actions'
 import { useSuivables } from '@/features/aujourdhui/useSuivables'
 import { mettreAJourPastille } from '@/services/notifications'
@@ -78,6 +79,9 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
+        <div className="mt-auto">
+          <BoutonAide variante="menu" />
+        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -87,7 +91,10 @@ export function Layout() {
         {!pleinEcran && (
           <header className="sticky top-0 z-20 flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center justify-between bg-fond px-4 pt-[env(safe-area-inset-top)] lg:hidden">
             <Logo />
-            <IndicateurSync />
+            <div className="flex items-center gap-2">
+              <IndicateurSync />
+              <BoutonAide />
+            </div>
           </header>
         )}
 
