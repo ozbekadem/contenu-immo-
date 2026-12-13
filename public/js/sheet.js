@@ -133,7 +133,7 @@ export async function renderDetail(sel) {
     ${sel.fromChooser ? `<button type="button" class="back-link" data-act="chooser">${icons.back}Retour aux ${siblings.length + 1} lots</button>` : ''}
     <div class="detail-head">
       <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u))}</span>
-        ${u.is_demo ? '<span class="tag-demo">Démo – fictif</span>' : ''}</div>
+        ${u.is_demo ? '<span class="tag-demo">Démo – données fictives</span>' : ''}</div>
       ${priceBlock(tx)}
       <div class="detail-sub"><span>${verb} <b>${date(tx.tx_date)}</b></span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
       <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>

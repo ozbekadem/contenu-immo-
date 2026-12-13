@@ -177,7 +177,8 @@ export function revealAddress(address) {
   const size = map.getSize();
   const p = map.latLngToContainerPoint([address.lat, address.lng]);
   const visibleBottom = desktop ? size.y : size.y * 0.28;
-  if (p.x < 30 || p.x > size.x - 30 || p.y < 40 || p.y > visibleBottom - 20) {
+  // marge suffisante pour que l’étiquette de prix ne passe pas sous les boutons de la carte
+  if (p.x < 70 || p.x > size.x - 80 || p.y < 70 || p.y > visibleBottom - 30) {
     const target = desktop ? L.point(size.x / 2, size.y / 2) : L.point(size.x / 2, visibleBottom * 0.55);
     const delta = p.subtract(target);
     map.panBy(delta, { animate: true });

@@ -44,7 +44,7 @@ export function refCard(r, { selected = false, showDist = true } = {}) {
     ${showDist && r.dist != null ? `<span class="ref-dist">${distance(r.dist)}</span>` : ''}
     <span class="ref-line"><b>${esc(title)}</b> · ${verb} ${date(tx.tx_date)}</span>
     <span class="ref-line">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)}</span>
-    <span class="ref-meta">${features(u).map(esc).join(' · ')}${r.unit.is_demo ? ' <span class="tag-demo">Démo – fictif</span>' : ''} ${more}</span>
+    <span class="ref-meta">${features(u).map(esc).join(' · ')}${r.unit.is_demo ? ' <span class="tag-demo">Démo – données fictives</span>' : ''} ${more}</span>
   </button>`;
 }
 

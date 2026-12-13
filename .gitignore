@@ -8,3 +8,6 @@ public/js/config.js
 supabase/.temp/
 supabase/.branches/
 !.env.example
+scripts/video-demo/frames/
+scripts/video-demo/frames.txt
+*.mp4

@@ -23,7 +23,7 @@ export async function openSettings() {
       <div class="stat-row"><span>Archivées</span><b>${s.archived ?? 0}</b></div>
       <div class="stat-row"><span>Photos</span><b>${s.photos ?? 0}</b></div>
       ${!s.transactions && !s.archived ? `<button type="button" class="btn btn-secondary" data-act="demo-load">Charger des données de démonstration fictives</button>
-        <span class="field-hint">Ajoute quelques biens inventés, marqués « Démo – fictif », pour essayer l’application. Ils se retirent en un clic.</span>` : ''}
+        <span class="field-hint">Ajoute quelques biens inventés, marqués « Démo – données fictives », pour essayer l’application. Ils se retirent en un clic.</span>` : ''}
       ${s.demo ? `<button type="button" class="btn btn-danger" data-act="demo-remove">Retirer les données de démonstration</button>
         <span class="field-hint">Supprime uniquement les ${s.demo} transactions fictives marquées « Démo ». Vos propres fiches ne sont pas touchées.</span>` : ''}
     </section>

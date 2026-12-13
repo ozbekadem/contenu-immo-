@@ -1,5 +1,5 @@
 // Données de démonstration ENTIÈREMENT FICTIVES (rues, prix, dates inventés).
-// Marquées « Démo – fictif », elles se retirent en un clic dans Réglages.
+// Marquées « Démo – données fictives », elles se retirent en un clic dans Réglages.
 
 export const DEMO = [
   {

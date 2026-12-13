@@ -166,7 +166,7 @@ Ces services sont appelés directement par le navigateur ; ils ne reçoivent que
 
 ## 7. Données de démonstration (entièrement fictives)
 
-Les rues, les prix et les dates sont inventés (« Rue Fictive des Tilleuls », « Place de la Démo »…), et chaque fiche porte le badge **« Démo – fictif »**.
+Les rues, les prix et les dates sont inventés (« Rue Fictive des Tilleuls », « Place de la Démo »…), et chaque fiche porte le badge **« Démo – données fictives »**.
 
 Les données comprennent :
 * une maison vendue à Châtelineau et une maison vendue à Gilly ;
