@@ -1,0 +1,694 @@
+// Formulaire d'encodage : adresse → lot/unité → caractéristiques → transaction → photo et notes.
+// Les identifiants sont créés sur l'appareil : « Réessayer » après une coupure ne crée jamais de doublon.
+import { api, uuid, NetworkError, ApiError } from './api.js';
+import { store } from './store.js';
+import { euro, date as fmtDate, parseDate, esc, norm } from './format.js';
+import { $, $$, toast, debounce, icons } from './ui.js';
+import { unitTitle } from './results.js';
+import { getBasemap, makeBasemap } from './map.js';
+
+const DRAFT_KEY = 'mpm_draft_v1';
+let f = null;           // état du formulaire
+let miniMap = null, pinMarker = null;
+let onSaved = () => {};
+let saving = false;
+
+const NO_BEDROOMS = ['terrain', 'garage', 'commerce', 'entrepot', 'studio'];
+const NO_GARDEN = ['terrain', 'garage', 'commerce', 'entrepot'];
+const NO_LAND = ['appartement', 'studio', 'garage'];
+
+export function initEditor({ saved }) { onSaved = saved; }
+
+function emptyUnit() {
+  return { id: uuid(), label: '', property_type: '', bedrooms: '', living_area: '', land_area: '', garden: null, terrace: null, parking: null, existing: false };
+}
+function emptyTx(kind = 'vente') {
+  return { id: uuid(), kind, tx_date: '', price: '', asking_price: '', rent: '', charges: '', asking_rent: '', condition: '', peb: '', notes: '', photo_id: null, existing: false };
+}
+const numStr = (v) => (v == null ? '' : String(v).replace('.', ','));
+
+function fromAddress(a) {
+  return { id: a.id, street: a.street, number: a.number || '', postal_code: a.postal_code, localite: a.localite, commune: a.commune,
+    commune_ins: a.commune_ins, lat: a.lat, lng: a.lng, position_source: a.position_source, existing: true };
+}
+function fromUnit(u) {
+  return { id: u.id, label: u.label || '', property_type: u.property_type, bedrooms: numStr(u.bedrooms), living_area: numStr(u.living_area),
+    land_area: numStr(u.land_area), garden: u.garden, terrace: u.terrace, parking: u.parking, existing: true };
+}
+
+// ---------- Ouverture ----------
+export async function openEditor(mode, opts = {}) {
+  let draft = null;
+  try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch { /* ignore */ }
+  if (draft && mode === 'new' && !opts.ignoreDraft) {
+    f = draft;
+    render();
+    toast('Saisie en cours reprise.', { action: 'Recommencer', onAction: () => { clearDraft(); openEditor('new', { ignoreDraft: true }); }, duration: 6000 });
+    return;
+  }
+  f = { mode, address: { id: uuid(), street: '', number: '', postal_code: '', localite: '', commune: '', commune_ins: '', lat: null, lng: null, position_source: 'icar', existing: false },
+    unit: emptyUnit(), tx: emptyTx(), photo: null, addressLocked: false, unitChoice: 'new', geo: null };
+  if (mode === 'new-tx' || mode === 'edit' || mode === 'add-unit') {
+    const found = opts.unitId ? store.findUnit(opts.unitId) : null;
+    const a = found?.address || opts.address;
+    f.address = fromAddress(a);
+    f.addressLocked = true;
+    if (mode === 'add-unit') {
+      f.unitChoice = 'new';
+    } else {
+      f.unit = fromUnit(found.unit);
+      f.unitChoice = found.unit.id;
+    }
+    if (mode === 'new-tx') f.tx.kind = opts.kind || 'location';
+    if (mode === 'edit') {
+      let full;
+      try { full = await api(`/units/${opts.unitId}`); } catch (e) { toast(e.message, { type: 'err' }); return; }
+      const t = full.transactions.find((x) => x.id === opts.txId) || full.transactions[0];
+      f.tx = { id: t.id, kind: t.kind, tx_date: fmtDate(t.tx_date), price: numStr(t.price), asking_price: numStr(t.asking_price), rent: numStr(t.rent),
+        charges: numStr(t.charges), asking_rent: numStr(t.asking_rent), condition: t.condition || '', peb: t.peb || '', notes: t.notes || '', photo_id: t.photo_id, existing: true };
+      if (t.photo_id) f.photo = { id: t.photo_id, url: `/api/photos/${t.photo_id}`, uploaded: true };
+    }
+  }
+  render();
+}
+
+const title = () => ({
+  new: 'Ajouter un bien', 'new-tx': 'Nouvelle transaction pour ce lot', 'add-unit': 'Ajouter un lot à cette adresse', edit: 'Modifier la référence',
+}[f.mode]);
+
+// ---------- Rendu ----------
+function render() {
+  const ed = $('#editor');
+  ed.hidden = false;
+  document.body.style.overflow = 'hidden';
+  ed.innerHTML = `<div class="editor-shell">
+    <header class="editor-head">
+      <button type="button" class="icon-btn" data-act="cancel" aria-label="Fermer sans enregistrer">${icons.x}</button>
+      <h2 id="editor-title">${esc(title())}</h2>
+    </header>
+    <div class="editor-body"><form class="editor-inner" id="editor-form" novalidate>
+      ${addressCard()}
+      ${unitCard()}
+      ${featuresCard()}
+      ${txCard()}
+      ${extrasCard()}
+    </form></div>
+    <footer class="editor-foot">
+      <span class="save-status" id="save-status" role="status" aria-live="polite"></span>
+      <button type="button" class="btn btn-ghost" data-act="cancel">Annuler</button>
+      <button type="button" class="btn btn-primary" data-act="save" id="save-btn">Enregistrer</button>
+    </footer></div>`;
+  bind();
+  initMiniMap();
+  refreshAdaptive();
+}
+
+function field(path, label, { type = 'text', mode, opt = false, suffix, hint, placeholder = '', autocomplete = 'off', max } = {}) {
+  const val = get(path) ?? '';
+  const input = `<input id="f-${path}" data-path="${path}" type="${type}" ${mode ? `inputmode="${mode}"` : ''} value="${esc(val)}" placeholder="${esc(placeholder)}" autocomplete="${autocomplete}" ${max ? `maxlength="${max}"` : ''}>`;
+  return `<div class="field" data-field="${path}"><label class="field-label" for="f-${path}">${esc(label)}${opt ? ' <span class="opt">(facultatif)</span>' : ''}</label>
+    ${suffix ? `<span class="affix">${input}<span class="suffix">${esc(suffix)}</span></span>` : input}
+    ${mode === 'numeric' && /price|rent|charges/.test(path) ? `<span class="money-preview" data-preview="${path}"></span>` : ''}
+    ${hint ? `<span class="field-hint">${esc(hint)}</span>` : ''}<span class="field-error" data-error="${path}" hidden></span></div>`;
+}
+
+function triField(path, label) {
+  const v = get(path);
+  const opts = [['1', 'Oui'], ['0', 'Non'], ['', 'Inconnu']];
+  return `<div class="field tri-row" data-field="${path}"><span class="field-label" id="l-${path}">${esc(label)}</span>
+    <span class="tri" role="radiogroup" aria-labelledby="l-${path}">${opts.map(([k, t]) => `<button type="button" role="radio" data-tri="${path}" data-v="${k}" aria-checked="${(v == null ? '' : String(v)) === k}">${t}</button>`).join('')}</span></div>`;
+}
+
+function addressCard() {
+  const a = f.address;
+  if (f.addressLocked) {
+    const nUnits = store.findAddress(a.id)?.units.length || 0;
+    return `<section class="card" id="card-address"><h3><span class="step">1</span>Adresse</h3>
+      <div class="summary-line"><div><b>${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}</b><br>${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
+      <button type="button" class="btn btn-secondary" data-act="unlock-address">Modifier</button></div>
+      ${nUnits > 1 ? `<span class="field-hint">Cette adresse regroupe ${nUnits} lots. Une modification de l’adresse ou du repère s’applique à tous.</span>` : ''}
+      <div class="mini-map" id="mini-map" hidden></div></section>`;
+  }
+  return `<section class="card" id="card-address"><h3><span class="step">1</span>Adresse du bien</h3>
+    <div class="field addr-search-wrap"><label class="field-label" for="addr-search">Rechercher l’adresse</label>
+      <input id="addr-search" autocomplete="off" placeholder="ex. Rue des Nutons 22 Gilly" enterkeyhint="search">
+      <span class="field-hint">Suggestions issues du registre officiel des adresses wallonnes (ICAR). Vous pouvez aussi remplir les champs ci-dessous.</span>
+      <div class="suggestions" id="addr-sugg" hidden></div></div>
+    <div class="grid-3">${field('address.street', 'Rue', { autocomplete: 'off' })}${field('address.number', 'Numéro', { opt: true, max: 20 })}
+      ${field('address.postal_code', 'Code postal', { mode: 'numeric', max: 4 })}</div>
+    <div class="grid-2">${field('address.localite', 'Localité', { hint: 'Ex. Gilly, Jumet, Marcinelle' })}${field('address.commune', 'Commune', { hint: 'Ex. Charleroi (rempli automatiquement)' })}</div>
+    <datalist id="dl-localites"></datalist>
+    <div class="choice"><button type="button" class="btn btn-secondary" data-act="geocode">Localiser l’adresse</button></div>
+    <div class="geo-status" id="geo-status">${a.lat ? 'Repère placé. Vous pouvez le déplacer si nécessaire.' : 'Localisez l’adresse pour vérifier le repère avant d’enregistrer.'}</div>
+    <div class="cands" id="geo-cands"></div>
+    <div class="mini-map" id="mini-map" aria-label="Position du bien : touchez la carte ou faites glisser le repère pour l’ajuster"></div>
+    <span class="field-error" data-error="address.position" hidden></span>
+    <div id="existing-banner"></div></section>`;
+}
+
+function unitCard() {
+  const a = store.findAddress(f.address.id);
+  const units = (a?.units || []).filter((u) => u.transactions.length || u.id === f.unit.id);
+  const showChoice = units.length > 0 && f.mode !== 'edit';
+  return `<section class="card" id="card-unit"><h3><span class="step">2</span>Lot / unité</h3>
+    ${showChoice ? `<div class="field"><span class="field-label">Quel logement ou lot à cette adresse ?</span><div class="cands" id="unit-choice">
+      ${units.map((u) => `<button type="button" class="cand${f.unitChoice === u.id ? ' on' : ''}" data-unit="${u.id}"><b>${esc(unitTitle(u))}</b><br>
+        <small>${u.transactions.length} transaction${u.transactions.length > 1 ? 's' : ''} · dernière le ${fmtDate(u.transactions[0]?.tx_date)}</small></button>`).join('')}
+      <button type="button" class="cand${f.unitChoice === 'new' ? ' on' : ''}" data-unit="new"><b>+ Nouveau lot à cette adresse</b><br><small>ex. un autre appartement ou le rez commercial</small></button>
+    </div><span class="field-hint">Pour relouer un appartement déjà encodé, choisissez-le : la location précédente est conservée dans son historique.</span></div>` : ''}
+    ${field('unit.label', 'Boîte ou unité', { opt: true, placeholder: 'ex. Appartement 011, Rez commercial, Bte 2', hint: 'À remplir quand plusieurs logements ou lots partagent la même adresse.', max: 60 })}
+  </section>`;
+}
+
+function featuresCard() {
+  const types = Object.entries(store.config.propertyTypes);
+  return `<section class="card" id="card-features"><h3><span class="step">3</span>Caractéristiques</h3>
+    <div class="field" data-field="unit.property_type"><span class="field-label">Type de bien</span>
+      <div class="choice" role="radiogroup">${types.map(([k, v]) => `<button type="button" class="chip" role="radio" data-ptype="${k}" aria-pressed="${f.unit.property_type === k}" aria-checked="${f.unit.property_type === k}">${esc(v)}</button>`).join('')}</div>
+      <span class="field-error" data-error="unit.property_type" hidden></span></div>
+    <div class="grid-2">
+      <div data-show="bedrooms">${field('unit.bedrooms', 'Nombre de chambres', { mode: 'numeric', opt: true, max: 2 })}</div>
+      <div data-show="living">${field('unit.living_area', 'Surface habitable', { mode: 'decimal', suffix: 'm²', opt: true })}</div>
+      <div data-show="land" id="land-wrap">${field('unit.land_area', 'Superficie du terrain', { mode: 'decimal', suffix: 'm²', opt: true })}</div>
+    </div>
+    <div class="field-hint">Laissez vide ce que vous ne connaissez pas : ce sera affiché « Inconnu », jamais « 0 » ni « Non ».</div>
+    <div data-show="garden">${triField('unit.garden', 'Jardin')}</div>
+    <div data-show="garden">${triField('unit.terrace', 'Terrasse')}</div>
+    <div data-show="parking">${triField('unit.parking', 'Garage / parking')}</div>
+  </section>`;
+}
+
+function txCard() {
+  const t = f.tx;
+  const conds = Object.entries(store.config.conditions);
+  return `<section class="card" id="card-tx"><h3><span class="step">4</span>Transaction</h3>
+    <div class="kind-toggle" role="radiogroup" aria-label="Type de transaction">
+      <button type="button" role="radio" data-kind="vente" aria-checked="${t.kind === 'vente'}"><span class="dot dot-vente"></span>Vente</button>
+      <button type="button" role="radio" data-kind="location" aria-checked="${t.kind === 'location'}"><span class="dot dot-location"></span>Location</button>
+    </div>
+    <div class="grid-2">${field('tx.tx_date', 'Date de la transaction', { mode: 'numeric', placeholder: 'jj/mm/aaaa', max: 10, hint: 'Date de l’acte ou du compromis (vente), de signature du bail (location).' })}</div>
+    <div data-show="vente" class="grid-2">
+      ${field('tx.price', 'Prix réellement obtenu', { mode: 'numeric', suffix: '€' })}
+      ${field('tx.asking_price', 'Prix initialement demandé', { mode: 'numeric', suffix: '€', opt: true })}
+    </div>
+    <div data-show="location" class="grid-2">
+      ${field('tx.rent', 'Loyer mensuel hors charges', { mode: 'numeric', suffix: '€/mois HC' })}
+      ${field('tx.charges', 'Charges mensuelles', { mode: 'numeric', suffix: '€/mois', opt: true })}
+      ${field('tx.asking_rent', 'Loyer initialement demandé', { mode: 'numeric', suffix: '€/mois HC', opt: true })}
+    </div>
+    <div class="grid-2">
+      <div class="field"><label class="field-label" for="f-tx.condition">État général <span class="opt">(facultatif)</span></label>
+        <select id="f-tx.condition" data-path="tx.condition"><option value="">Inconnu</option>${conds.map(([k, v]) => `<option value="${k}" ${t.condition === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+      <div class="field" data-show="peb"><label class="field-label" for="f-tx.peb">PEB <span class="opt">(si connu)</span></label>
+        <select id="f-tx.peb" data-path="tx.peb"><option value="">Inconnu</option>${store.config.peb.map((p) => `<option ${t.peb === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+    </div>
+  </section>`;
+}
+
+function extrasCard() {
+  return `<section class="card" id="card-extras"><h3><span class="step">5</span>Photo et notes</h3>
+    <div class="field photo-drop"><span class="field-label">Photo principale <span class="opt">(facultatif)</span></span>
+      <div id="photo-zone">${photoZone()}</div>
+      <input type="file" id="photo-input" accept="image/*" hidden>
+      <span class="field-error" data-error="tx.photo" hidden></span></div>
+    <div class="field"><label class="field-label" for="f-tx.notes">Notes personnelles <span class="opt">(facultatif)</span></label>
+      <textarea id="f-tx.notes" data-path="tx.notes" maxlength="5000" placeholder="Visibles uniquement par vous, masquées par défaut dans la fiche.">${esc(f.tx.notes)}</textarea></div>
+  </section>`;
+}
+
+function photoZone() {
+  const p = f.photo;
+  if (!p) return '<button type="button" class="btn btn-secondary" data-act="photo">Ajouter une photo</button>';
+  return `<img class="photo-preview" src="${esc(p.dataUrl || p.url)}" alt="Aperçu de la photo">
+    <div class="choice"><button type="button" class="btn btn-secondary" data-act="photo">Remplacer</button>
+    <button type="button" class="btn btn-ghost" data-act="photo-remove">Retirer la photo</button></div>`;
+}
+
+// ---------- Lecture / écriture des champs ----------
+function get(path) { const [o, k] = path.split('.'); return f[o]?.[k]; }
+function set(path, v) { const [o, k] = path.split('.'); f[o][k] = v; }
+
+const saveDraft = debounce(() => {
+  if (!f || f.mode !== 'new') return;
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(f)); } catch {
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...f, photo: null })); } catch { /* plein */ }
+  }
+}, 300);
+function clearDraft() { localStorage.removeItem(DRAFT_KEY); }
+
+function bind() {
+  const ed = $('#editor');
+  ed.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el.dataset.path) return;
+    let v = el.value;
+    if (el.dataset.path === 'tx.tx_date') {
+      const digits = v.replace(/\D/g, '').slice(0, 8);
+      const formatted = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/');
+      if (e.inputType !== 'deleteContentBackward') { el.value = formatted; v = formatted; }
+    }
+    set(el.dataset.path, v);
+    clearError(el.dataset.path);
+    if (el.dataset.path.startsWith('address.')) onAddressFieldChange(el.dataset.path);
+    updatePreview(el.dataset.path);
+    saveDraft();
+  });
+  ed.addEventListener('change', (e) => { if (e.target.dataset.path) { set(e.target.dataset.path, e.target.value); saveDraft(); } });
+  ed.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.act === 'cancel') return close();
+    if (b.dataset.act === 'save') return save();
+    if (b.dataset.act === 'geocode') return geocodeFields();
+    if (b.dataset.act === 'unlock-address') return unlockAddress();
+    if (b.dataset.act === 'photo') return $('#photo-input').click();
+    if (b.dataset.act === 'photo-remove') { f.photo = null; f.tx.photo_id = null; $('#photo-zone').innerHTML = photoZone(); saveDraft(); return; }
+    if (b.dataset.tri) {
+      const v = b.dataset.v === '' ? null : Number(b.dataset.v);
+      set(b.dataset.tri, v);
+      $$(`[data-tri="${b.dataset.tri}"]`).forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      saveDraft(); return;
+    }
+    if (b.dataset.ptype) {
+      f.unit.property_type = b.dataset.ptype;
+      $$('[data-ptype]').forEach((x) => { x.setAttribute('aria-pressed', String(x === b)); x.setAttribute('aria-checked', String(x === b)); });
+      clearError('unit.property_type'); refreshAdaptive(); saveDraft(); return;
+    }
+    if (b.dataset.kind) {
+      f.tx.kind = b.dataset.kind;
+      $$('.kind-toggle [data-kind]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      refreshAdaptive(); saveDraft(); return;
+    }
+    if (b.dataset.unit) return chooseUnit(b.dataset.unit);
+    if (b.dataset.cand) return pickCandidate(Number(b.dataset.cand));
+    if (b.dataset.addrSugg) return pickAddressSuggestion(Number(b.dataset.addrSugg));
+    if (b.dataset.act === 'attach-existing') return attachExisting(b.dataset.id);
+  });
+  $('#photo-input').addEventListener('change', onPhoto);
+  const as = $('#addr-search');
+  if (as) {
+    as.addEventListener('input', debounce(addressSearch, 250));
+    as.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#addr-sugg .sugg')?.click(); } });
+  }
+  const loc = $('#f-address\\.localite');
+  if (loc) loc.setAttribute('list', 'dl-localites');
+  ['tx.price', 'tx.asking_price', 'tx.rent', 'tx.charges', 'tx.asking_rent'].forEach(updatePreview);
+  updateLocalitesList();
+}
+
+function updatePreview(path) {
+  const el = document.querySelector(`[data-preview="${path}"]`);
+  if (!el) return;
+  const n = toNum(get(path));
+  el.textContent = n != null ? (path.startsWith('tx.price') || path === 'tx.asking_price' ? euro(n) : `${euro(n)} par mois`) : '';
+}
+
+function refreshAdaptive() {
+  const t = f.unit.property_type, k = f.tx.kind;
+  const show = (key, on) => $$(`[data-show="${key}"]`).forEach((el) => { el.hidden = !on; });
+  const land = t === 'terrain';
+  show('land', land || !NO_LAND.includes(t));
+  const lw = $('#land-wrap'); if (lw) lw.style.order = land ? '-1' : '2';
+  show('bedrooms', !NO_BEDROOMS.includes(t));
+  show('living', !land);
+  show('garden', !NO_GARDEN.includes(t));
+  show('parking', !land && t !== 'garage');
+  show('peb', !land && t !== 'garage');
+  show('vente', k === 'vente');
+  show('location', k === 'location');
+  const living = document.querySelector('[data-field="unit.living_area"] .field-label');
+  if (living) living.innerHTML = `${['commerce', 'entrepot', 'garage'].includes(t) ? 'Surface utile' : 'Surface habitable'} <span class="opt">(facultatif)</span>`;
+}
+
+// ---------- Adresse ----------
+let gazetteer = null;
+async function loadGaz() {
+  if (!gazetteer) gazetteer = (await (await fetch('/data/localites.json')).json()).items;
+  return gazetteer;
+}
+async function updateLocalitesList() {
+  const dl = $('#dl-localites');
+  if (!dl) return;
+  const cp = f.address.postal_code;
+  if (!/^\d{4}$/.test(cp)) { dl.innerHTML = ''; return; }
+  const items = (await loadGaz()).filter((x) => x.cp === cp && x.n >= 5);
+  dl.innerHTML = items.map((x) => `<option value="${esc(x.l)}">${esc(x.l)} — commune de ${esc(x.c)}</option>`).join('');
+}
+async function onAddressFieldChange(path) {
+  if (path === 'address.postal_code' || path === 'address.localite') {
+    await updateLocalitesList();
+    const g = await loadGaz();
+    const cp = f.address.postal_code;
+    const m = g.find((x) => x.cp === cp && norm(x.l) === norm(f.address.localite)) || (g.filter((x) => x.cp === cp).length && [...new Set(g.filter((x) => x.cp === cp).map((x) => x.ins))].length === 1 ? g.find((x) => x.cp === cp) : null);
+    if (m) {
+      f.address.commune = m.c; f.address.commune_ins = m.ins;
+      const c = $('#f-address\\.commune'); if (c) c.value = m.c;
+      if (path === 'address.postal_code' && !f.address.localite && g.filter((x) => x.cp === cp && x.n >= 30).length === 1) {
+        f.address.localite = m.l; const l = $('#f-address\\.localite'); if (l) l.value = m.l;
+      }
+    }
+  }
+  if (f.address.position_source !== 'manuel' && f.address.lat) setGeoStatus('warn', 'Adresse modifiée : touchez « Localiser l’adresse » pour mettre le repère à jour.');
+}
+
+let addrResults = [];
+async function addressSearch() {
+  const q = $('#addr-search').value.trim();
+  const box = $('#addr-sugg');
+  if (q.length < 3) { box.hidden = true; return; }
+  const c = store.config.mapStart;
+  try { addrResults = await api(`/geo/search?q=${encodeURIComponent(q)}&lat=${c.lat}&lng=${c.lng}`, { timeout: 9000 }); }
+  catch { box.innerHTML = '<div class="sugg-empty">Service d’adresses indisponible : remplissez les champs et placez le repère sur la carte.</div>'; box.hidden = false; return; }
+  box.innerHTML = addrResults.length
+    ? addrResults.map((r, i) => `<button type="button" class="sugg" data-addr-sugg="${i}"><span class="sugg-ico">${r.level === 'adresse' ? icons.address : icons.street}</span>
+      <span class="sugg-main"><span class="sugg-title">${esc(r.label)}</span><span class="sugg-sub">${r.level === 'rue' ? 'Rue sans numéro · ' : ''}${esc(r.sub || '')}</span></span></button>`).join('')
+    : '<div class="sugg-empty">Aucune adresse trouvée. Essayez « rue numéro localité ».</div>';
+  box.hidden = false;
+}
+
+async function pickAddressSuggestion(i) {
+  const r = addrResults[i];
+  $('#addr-sugg').hidden = true;
+  $('#addr-search').value = r.label;
+  Object.assign(f.address, { street: r.street, number: r.number || '', postal_code: r.postal_code, localite: r.localite || '', commune: r.commune || '', commune_ins: r.commune_ins || '' });
+  for (const k of ['street', 'number', 'postal_code', 'localite', 'commune']) { const el = $(`#f-address\\.${k}`); if (el) el.value = f.address[k]; clearError(`address.${k}`); }
+  await updateLocalitesList();
+  await geocodeFields();
+}
+
+let cands = [];
+async function geocodeFields() {
+  const a = f.address;
+  if (!a.street || !/^\d{4}$/.test(a.postal_code)) {
+    setGeoStatus('err', 'Indiquez au moins la rue et le code postal, puis localisez l’adresse.');
+    return;
+  }
+  setGeoStatus('', 'Localisation en cours…');
+  try {
+    cands = await api(`/geo/geocode?${new URLSearchParams({ street: a.street, number: a.number, postal_code: a.postal_code, localite: a.localite })}`, { timeout: 10000 });
+  } catch (e) {
+    setGeoStatus('err', e instanceof NetworkError ? 'Connexion indisponible. Placez le repère en touchant la carte.' : e.message);
+    return;
+  }
+  const box = $('#geo-cands');
+  if (!cands.length) {
+    box.innerHTML = '';
+    setGeoStatus('err', 'Adresse introuvable dans le registre officiel. Vérifiez l’orthographe, ou touchez la carte pour placer le repère vous-même.');
+    return;
+  }
+  if (cands.length > 1 && !(cands[0].precision === 'adresse' && norm(cands[0].street) === norm(a.street))) {
+    box.innerHTML = `<span class="field-label">Plusieurs adresses correspondent : choisissez la bonne</span>${cands.map((c, i) => `<button type="button" class="cand" data-cand="${i}">${esc(c.street)} ${esc(c.number || '')}, ${esc(c.postal_code)} ${esc(c.localite || '')}<br><small>Commune de ${esc(c.commune || '?')} · ${c.precision === 'adresse' ? 'adresse exacte' : c.precision === 'rue' ? 'rue seulement' : 'commune seulement'}</small></button>`).join('')}`;
+    setGeoStatus('warn', 'Adresse ambiguë : sélectionnez la bonne suggestion.');
+    return;
+  }
+  box.innerHTML = '';
+  pickCandidate(0);
+}
+
+function pickCandidate(i) {
+  const c = cands[i];
+  $$('#geo-cands .cand').forEach((b, j) => b.classList.toggle('on', j === i));
+  Object.assign(f.address, {
+    street: c.street || f.address.street, number: c.number || f.address.number, postal_code: c.postal_code || f.address.postal_code,
+    localite: c.localite || f.address.localite, commune: c.commune || f.address.commune, commune_ins: c.commune_ins || f.address.commune_ins,
+    lat: c.lat, lng: c.lng, position_source: 'icar',
+  });
+  for (const k of ['street', 'number', 'postal_code', 'localite', 'commune']) { const el = $(`#f-address\\.${k}`); if (el) el.value = f.address[k] || ''; }
+  placePin(c.lat, c.lng, c.precision === 'adresse' ? 18 : 16);
+  clearError('address.position');
+  if (c.precision === 'adresse') setGeoStatus('ok', 'Adresse localisée (registre officiel ICAR). Vérifiez le repère : vous pouvez le faire glisser ou toucher la carte.');
+  else if (c.precision === 'rue') setGeoStatus('warn', 'Numéro introuvable : le repère est placé au milieu de la rue. Faites-le glisser sur le bâtiment.');
+  else setGeoStatus('warn', 'Seule la commune a été trouvée. Placez le repère sur le bâtiment en touchant la carte.');
+  checkExisting();
+  saveDraft();
+}
+
+function setGeoStatus(cls, text) {
+  const el = $('#geo-status');
+  if (el) { el.className = `geo-status ${cls}`; el.textContent = text; }
+}
+
+function unlockAddress() {
+  f.addressLocked = false;
+  const card = $('#card-address');
+  card.outerHTML = addressCard();
+  const as = $('#addr-search');
+  as.addEventListener('input', debounce(addressSearch, 250));
+  $('#f-address\\.localite')?.setAttribute('list', 'dl-localites');
+  updateLocalitesList();
+  initMiniMap();
+  setGeoStatus('ok', 'Repère actuel affiché. Modifiez l’adresse ou déplacez le repère si nécessaire.');
+}
+
+// Même adresse déjà encodée ? → rattacher le nouveau lot / la nouvelle transaction au même repère
+function checkExisting() {
+  const a = f.address;
+  const banner = $('#existing-banner');
+  if (!banner || f.mode !== 'new') return;
+  const match = store.addresses.find((x) => x.id !== a.id && x.postal_code === a.postal_code
+    && norm(x.street) === norm(a.street) && norm(x.number || '') === norm(a.number || ''));
+  if (!match) { banner.innerHTML = ''; return; }
+  const n = match.units.filter((u) => u.transactions.length).length;
+  banner.innerHTML = `<div class="info-banner"><b>Cette adresse figure déjà dans vos références (${n} lot${n > 1 ? 's' : ''}).</b>
+    <span>Rattachez-y ce bien pour garder un seul repère et choisir l’unité (ex. appartement 011, rez commercial).</span>
+    <button type="button" class="btn btn-primary" data-act="attach-existing" data-id="${match.id}">Rattacher à cette adresse</button></div>`;
+}
+
+function attachExisting(id) {
+  const a = store.findAddress(id);
+  f.address = fromAddress(a);
+  f.addressLocked = true;
+  f.unitChoice = 'new';
+  rerenderKeepScroll();
+  toast('Adresse existante sélectionnée. Choisissez maintenant le lot.');
+}
+
+function chooseUnit(id) {
+  f.unitChoice = id;
+  if (id === 'new') f.unit = emptyUnit();
+  else {
+    const found = store.findUnit(id);
+    f.unit = fromUnit(found.unit);
+    if (f.mode === 'new' || f.mode === 'add-unit') f.tx.kind = found.unit.transactions[0]?.kind || f.tx.kind;
+  }
+  rerenderKeepScroll();
+}
+
+function rerenderKeepScroll() {
+  const y = $('.editor-body')?.scrollTop || 0;
+  render();
+  $('.editor-body').scrollTop = y;
+}
+
+// ---------- Mini-carte de vérification ----------
+function initMiniMap() {
+  const el = $('#mini-map');
+  if (!el || el.hidden) { miniMap = null; return; }
+  if (miniMap) { miniMap.remove(); miniMap = null; }
+  const a = f.address;
+  const start = a.lat ? [a.lat, a.lng] : [store.config.mapStart.lat, store.config.mapStart.lng];
+  miniMap = L.map(el, { zoomControl: true, attributionControl: true }).setView(start, a.lat ? 18 : 13);
+  miniMap.attributionControl.setPrefix(false);
+  makeBasemap(getBasemap()).addTo(miniMap);
+  pinMarker = null;
+  if (a.lat) placePin(a.lat, a.lng);
+  miniMap.on('click', (e) => {
+    placePin(e.latlng.lat, e.latlng.lng, Math.max(miniMap.getZoom(), 17));
+    markManual();
+  });
+  setTimeout(() => miniMap?.invalidateSize(), 50);
+}
+
+const editIcon = () => L.divIcon({ className: '', iconSize: [34, 44], iconAnchor: [17, 44],
+  html: '<svg viewBox="0 0 34 44" width="34" height="44" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))"><path d="M17 43s15-14.5 15-26A15 15 0 0 0 2 17c0 11.5 15 26 15 26z" fill="#14323A" stroke="#fff" stroke-width="2"/><circle cx="17" cy="17" r="6" fill="#F2B84B"/></svg>' });
+
+function placePin(lat, lng, zoom) {
+  if (!miniMap) return;
+  f.address.lat = +lat.toFixed(7); f.address.lng = +lng.toFixed(7);
+  if (!pinMarker) {
+    pinMarker = L.marker([lat, lng], { draggable: true, icon: editIcon(), autoPan: true, keyboard: true, title: 'Repère du bien (déplaçable)' }).addTo(miniMap);
+    pinMarker.on('dragend', () => {
+      const p = pinMarker.getLatLng();
+      f.address.lat = +p.lat.toFixed(7); f.address.lng = +p.lng.toFixed(7);
+      markManual();
+    });
+  } else pinMarker.setLatLng([lat, lng]);
+  if (zoom) miniMap.setView([lat, lng], zoom);
+  saveDraft();
+}
+
+function markManual() {
+  f.address.position_source = 'manuel';
+  clearError('address.position');
+  setGeoStatus('ok', 'Repère placé manuellement. Il sera enregistré à cet endroit.');
+  saveDraft();
+}
+
+// ---------- Photo ----------
+async function onPhoto(e) {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const dataUrl = c.toDataURL('image/jpeg', 0.82);
+    f.photo = { id: uuid(), dataUrl, uploaded: false };
+    f.tx.photo_id = f.photo.id;
+    $('#photo-zone').innerHTML = photoZone();
+    clearError('tx.photo');
+    saveDraft();
+  } catch {
+    showError('tx.photo', 'Cette image ne peut pas être lue. Essayez une photo JPEG ou PNG.');
+  }
+}
+
+// ---------- Validation et enregistrement ----------
+function toNum(v) {
+  if (v == null || String(v).trim() === '') return null;
+  const n = Number(String(v).replace(/[\s  .]/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+}
+function toDec(v) {
+  if (v == null || String(v).trim() === '') return null;
+  const n = Number(String(v).replace(/[\s  ]/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function buildPayload() {
+  const errors = {};
+  const a = f.address, u = f.unit, t = f.tx;
+  const type = u.property_type;
+  const num = (path, v, { req = false, int = false, label } = {}) => {
+    const n = int || /price|rent|charges/.test(path) ? toNum(v) : toDec(v);
+    if (n == null) { if (req) errors[path] = `Indiquez ${label}.`; return null; }
+    if (Number.isNaN(n)) { errors[path] = 'Saisissez uniquement des chiffres (ex. 245000).'; return null; }
+    if (n < 0) { errors[path] = 'La valeur ne peut pas être négative.'; return null; }
+    if (int && !Number.isInteger(n)) { errors[path] = 'Saisissez un nombre entier.'; return null; }
+    if (req && n === 0) { errors[path] = `Indiquez ${label} (supérieur à 0).`; return null; }
+    return n;
+  };
+  if (!a.street?.trim()) errors['address.street'] = 'Indiquez la rue.';
+  if (!/^\d{4}$/.test(a.postal_code || '')) errors['address.postal_code'] = 'Le code postal belge comporte 4 chiffres (ex. 6060).';
+  if (!a.localite?.trim()) errors['address.localite'] = 'Indiquez la localité (ex. Gilly).';
+  if (!a.commune?.trim()) errors['address.commune'] = 'Indiquez la commune (ex. Charleroi).';
+  if (!Number.isFinite(a.lat)) errors['address.position'] = 'Localisez l’adresse ou touchez la carte pour placer le repère.';
+  if (!type) errors['unit.property_type'] = 'Choisissez le type de bien.';
+  const isoDate = parseDate(t.tx_date);
+  if (!t.tx_date) errors['tx.tx_date'] = 'Indiquez la date au format jj/mm/aaaa.';
+  else if (!isoDate) errors['tx.tx_date'] = 'Date invalide : utilisez le format jj/mm/aaaa (ex. 14/03/2025).';
+  else if (isoDate > new Date().toISOString().slice(0, 10)) errors['tx.tx_date'] = 'La date ne peut pas être dans le futur.';
+  const land = type === 'terrain';
+  const unit = {
+    id: u.id, label: u.label,
+    property_type: type,
+    bedrooms: NO_BEDROOMS.includes(type) ? null : num('unit.bedrooms', u.bedrooms, { int: true }),
+    living_area: land ? null : num('unit.living_area', u.living_area),
+    land_area: NO_LAND.includes(type) ? null : num('unit.land_area', u.land_area),
+    garden: NO_GARDEN.includes(type) ? null : u.garden,
+    terrace: NO_GARDEN.includes(type) ? null : u.terrace,
+    parking: land || type === 'garage' ? null : u.parking,
+  };
+  if (type === 'studio') unit.bedrooms = 0;
+  const tx = { id: t.id, kind: t.kind, tx_date: isoDate, condition: t.condition || null, peb: land || type === 'garage' ? null : (t.peb || null), notes: t.notes, photo_id: f.photo ? f.photo.id : null };
+  if (t.kind === 'vente') {
+    tx.price = num('tx.price', t.price, { req: true, label: 'le prix réellement obtenu' });
+    tx.asking_price = num('tx.asking_price', t.asking_price);
+  } else {
+    tx.rent = num('tx.rent', t.rent, { req: true, label: 'le loyer mensuel hors charges' });
+    tx.charges = num('tx.charges', t.charges);
+    tx.asking_rent = num('tx.asking_rent', t.asking_rent);
+  }
+  const address = { id: a.id, street: a.street, number: a.number, postal_code: a.postal_code, localite: a.localite, commune: a.commune, commune_ins: a.commune_ins, lat: a.lat, lng: a.lng, position_source: a.position_source };
+  return { errors, payload: { address, unit, transaction: tx } };
+}
+
+function showError(path, msg) {
+  const el = document.querySelector(`[data-error="${CSS.escape(path)}"]`);
+  const wrap = document.querySelector(`[data-field="${CSS.escape(path)}"]`);
+  if (el) { el.textContent = msg; el.hidden = false; }
+  wrap?.classList.add('invalid');
+  const input = wrap?.querySelector('input, select, textarea');
+  input?.setAttribute('aria-invalid', 'true');
+  if (input && el) { el.id = `err-${path}`; input.setAttribute('aria-describedby', el.id); }
+}
+function clearError(path) {
+  const el = document.querySelector(`[data-error="${CSS.escape(path)}"]`);
+  if (el) el.hidden = true;
+  const wrap = document.querySelector(`[data-field="${CSS.escape(path)}"]`);
+  wrap?.classList.remove('invalid');
+  wrap?.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
+}
+function showErrors(errors) {
+  $$('.field-error').forEach((e) => { e.hidden = true; });
+  $$('.field.invalid').forEach((e) => e.classList.remove('invalid'));
+  for (const [k, v] of Object.entries(errors)) showError(k, v);
+  const first = Object.keys(errors).map((k) => document.querySelector(`[data-error="${CSS.escape(k)}"]`)).find((x) => x && !x.closest('[hidden]'));
+  first?.closest('.field, .card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function setSaving(state, text) {
+  const btn = $('#save-btn'), st = $('#save-status');
+  if (!btn) return;
+  btn.disabled = state === 'busy';
+  btn.innerHTML = state === 'busy' ? '<span class="spinner"></span>Enregistrement en cours…' : state === 'retry' ? 'Réessayer' : 'Enregistrer';
+  st.className = `save-status ${state === 'retry' || state === 'invalid' ? 'err' : ''}`;
+  st.textContent = text || '';
+}
+
+async function save() {
+  if (saving) return;
+  const { errors, payload } = buildPayload();
+  if (Object.keys(errors).length) {
+    showErrors(errors);
+    setSaving('invalid', `${Object.keys(errors).length > 1 ? 'Des champs sont' : 'Un champ est'} à corriger.`);
+    return;
+  }
+  saving = true;
+  setSaving('busy', '');
+  try {
+    if (f.photo && !f.photo.uploaded && f.photo.dataUrl) {
+      const blob = await (await fetch(f.photo.dataUrl)).blob();
+      await api(`/photos/${f.photo.id}`, { method: 'POST', raw: blob, contentType: 'image/jpeg', timeout: 60000 });
+      f.photo.uploaded = true;
+    }
+    const res = await api('/save', { method: 'POST', body: payload });
+    clearDraft();
+    const unitId = payload.unit.id, txId = payload.transaction.id;
+    close(true);
+    toast('Bien enregistré', { type: 'ok' });
+    onSaved({ unitId, txId, addressId: payload.address.id, unit: res.unit });
+  } catch (e) {
+    if (e instanceof NetworkError) {
+      saveDraft();
+      setSaving('retry', 'Connexion perdue. Votre saisie est conservée : touchez « Réessayer » (aucun doublon ne sera créé).');
+    } else if (e instanceof ApiError && e.body?.fields) {
+      showErrors(e.body.fields);
+      setSaving('invalid', e.message);
+    } else if (e instanceof ApiError && e.status === 401) {
+      saveDraft();
+      setSaving('retry', 'Session expirée : reconnectez-vous, votre saisie est conservée.');
+    } else {
+      setSaving('retry', e.message || 'Enregistrement impossible.');
+    }
+  } finally {
+    saving = false;
+  }
+}
+
+function close(saved = false) {
+  if (!saved && f && f.mode === 'new') saveDraft();
+  if (miniMap) { miniMap.remove(); miniMap = null; }
+  $('#editor').hidden = true;
+  $('#editor').innerHTML = '';
+  document.body.style.overflow = '';
+  if (!saved && f?.mode === 'new' && (f.address.street || f.tx.price || f.tx.rent)) {
+    toast('Saisie conservée sur cet appareil.', { action: 'Effacer', onAction: clearDraft, duration: 5000 });
+  }
+  f = null;
+}
+
+export const editorOpen = () => !$('#editor').hidden;

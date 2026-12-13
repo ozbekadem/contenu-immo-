@@ -1,0 +1,101 @@
+// Validation des données envoyées par le formulaire. Les messages sont affichés à côté du champ.
+export const PROPERTY_TYPES = {
+  maison: 'Maison', appartement: 'Appartement', studio: 'Studio', immeuble: 'Immeuble de rapport',
+  commerce: 'Commerce', entrepot: 'Entrepôt', terrain: 'Terrain', garage: 'Garage', autre: 'Autre',
+};
+export const CONDITIONS = {
+  neuf: 'Neuf', renove: 'Rénové', bon: 'Bon état', a_rafraichir: 'À rafraîchir', a_renover: 'À rénover', a_demolir: 'À démolir',
+};
+export const PEB = ['A++', 'A+', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isId = (v) => typeof v === 'string' && UUID.test(v);
+
+const blank = (v) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+const str = (v, max = 200) => (blank(v) ? null : String(v).trim().slice(0, max));
+
+function num(v, errors, field, { min = 0, max = 1e9, int = false, label = 'Valeur', required = false } = {}) {
+  if (blank(v)) {
+    if (required) errors[field] = `Indiquez ${label}.`;
+    return null;
+  }
+  const n = typeof v === 'number' ? v : Number(String(v).replace(/\s| | /g, '').replace(',', '.'));
+  if (!Number.isFinite(n)) { errors[field] = 'Saisissez uniquement des chiffres.'; return null; }
+  if (int && !Number.isInteger(n)) { errors[field] = 'Saisissez un nombre entier.'; return null; }
+  if (n < min) { errors[field] = min === 0 ? 'La valeur ne peut pas être négative.' : `La valeur doit être d'au moins ${min}.`; return null; }
+  if (n > max) { errors[field] = `La valeur semble trop élevée (maximum ${max.toLocaleString('fr-BE')}).`; return null; }
+  return n;
+}
+
+function tri(v, errors, field) {
+  if (blank(v)) return null; // inconnu
+  if (v === true || v === 1 || v === '1' || v === 'oui') return 1;
+  if (v === false || v === 0 || v === '0' || v === 'non') return 0;
+  errors[field] = 'Choisissez Oui, Non ou Inconnu.';
+  return null;
+}
+
+export function validateAddress(a = {}) {
+  const errors = {};
+  const out = {
+    street: str(a.street, 150), number: str(a.number, 20),
+    postal_code: str(a.postal_code, 4), localite: str(a.localite, 80), commune: str(a.commune, 80),
+    commune_ins: str(a.commune_ins, 10),
+    position_source: a.position_source === 'manuel' ? 'manuel' : 'icar',
+  };
+  if (!out.street) errors['address.street'] = 'Indiquez la rue.';
+  if (!out.postal_code || !/^\d{4}$/.test(out.postal_code)) errors['address.postal_code'] = 'Le code postal belge comporte 4 chiffres (ex. 6060).';
+  if (!out.localite) errors['address.localite'] = 'Indiquez la localité (ex. Gilly).';
+  if (!out.commune) errors['address.commune'] = 'Indiquez la commune (ex. Charleroi).';
+  const lat = Number(a.lat), lng = Number(a.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 49.4 || lat > 51.6 || lng < 2.4 || lng > 6.5) {
+    errors['address.position'] = 'Localisez l’adresse sur la carte avant d’enregistrer.';
+  }
+  out.lat = lat; out.lng = lng;
+  return { value: out, errors };
+}
+
+export function validateUnit(u = {}) {
+  const errors = {};
+  const out = { label: str(u.label, 60) };
+  out.property_type = PROPERTY_TYPES[u.property_type] ? u.property_type : null;
+  if (!out.property_type) errors['unit.property_type'] = 'Choisissez le type de bien.';
+  const isLand = out.property_type === 'terrain';
+  out.bedrooms = isLand ? null : num(u.bedrooms, errors, 'unit.bedrooms', { max: 50, int: true });
+  out.living_area = isLand ? null : num(u.living_area, errors, 'unit.living_area', { min: 1, max: 100000 });
+  out.land_area = num(u.land_area, errors, 'unit.land_area', { min: 1, max: 10000000 });
+  out.garden = isLand ? null : tri(u.garden, errors, 'unit.garden');
+  out.terrace = isLand ? null : tri(u.terrace, errors, 'unit.terrace');
+  out.parking = tri(u.parking, errors, 'unit.parking');
+  return { value: out, errors };
+}
+
+export function validateTransaction(t = {}) {
+  const errors = {};
+  const out = { kind: t.kind === 'vente' || t.kind === 'location' ? t.kind : null };
+  if (!out.kind) errors['tx.kind'] = 'Choisissez Vente ou Location.';
+  const d = str(t.tx_date, 10);
+  if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d + 'T00:00:00Z'))) {
+    errors['tx.tx_date'] = 'Indiquez la date au format jj/mm/aaaa.';
+  } else if (new Date(d + 'T00:00:00Z') > new Date(Date.now() + 864e5)) {
+    errors['tx.tx_date'] = 'La date de transaction ne peut pas être dans le futur.';
+  } else if (d < '1950-01-01') {
+    errors['tx.tx_date'] = 'La date semble trop ancienne.';
+  }
+  out.tx_date = d;
+  if (out.kind === 'vente') {
+    out.price = num(t.price, errors, 'tx.price', { min: 1, max: 100000000, required: true, label: 'le prix réellement obtenu' });
+    out.asking_price = num(t.asking_price, errors, 'tx.asking_price', { min: 1, max: 100000000 });
+    out.rent = out.charges = out.asking_rent = null;
+  } else if (out.kind === 'location') {
+    out.rent = num(t.rent, errors, 'tx.rent', { min: 1, max: 1000000, required: true, label: 'le loyer mensuel hors charges' });
+    out.charges = num(t.charges, errors, 'tx.charges', { max: 100000 });
+    out.asking_rent = num(t.asking_rent, errors, 'tx.asking_rent', { min: 1, max: 1000000 });
+    out.price = out.asking_price = null;
+  }
+  out.condition = CONDITIONS[t.condition] ? t.condition : null;
+  out.peb = PEB.includes(t.peb) ? t.peb : null;
+  out.notes = str(t.notes, 5000);
+  out.photo_id = isId(t.photo_id) ? t.photo_id : null;
+  return { value: out, errors };
+}

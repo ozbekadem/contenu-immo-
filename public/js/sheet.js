@@ -1,0 +1,203 @@
+// Fiche du bien : feuille montante (smartphone) ou panneau latéral (ordinateur).
+import { api } from './api.js';
+import { store } from './store.js';
+import { euro, date, distance, m2, esc, number } from './format.js';
+import { $, badge, icons } from './ui.js';
+import { unitTitle, refCard } from './results.js';
+
+let ctx = null; // { results, handlers }
+let detailCache = new Map();
+
+const tri = (v) => (v == null ? null : v ? 'Oui' : 'Non');
+
+function fact(label, value) {
+  const unknown = value == null || value === '';
+  return `<div class="fact${unknown ? ' unknown' : ''}"><span>${esc(label)}</span><b>${unknown ? 'Inconnu' : esc(value)}</b></div>`;
+}
+
+function factsHtml(u, tx) {
+  const land = u.property_type === 'terrain';
+  const parts = [];
+  if (land) parts.push(fact('Superficie du terrain', m2(u.land_area)));
+  else {
+    if (!['garage', 'entrepot', 'commerce'].includes(u.property_type)) parts.push(fact('Chambres', u.bedrooms == null ? null : String(u.bedrooms)));
+    parts.push(fact(u.property_type === 'commerce' || u.property_type === 'entrepot' ? 'Surface utile' : 'Surface habitable', m2(u.living_area)));
+    if (['maison', 'immeuble', 'autre', 'commerce', 'entrepot'].includes(u.property_type) || u.land_area != null) parts.push(fact('Terrain', m2(u.land_area)));
+    parts.push(fact('Jardin', tri(u.garden)));
+    parts.push(fact('Terrasse', tri(u.terrace)));
+  }
+  parts.push(fact('Garage / parking', tri(u.parking)));
+  parts.push(fact('État général', tx.condition ? store.config.conditions[tx.condition] : null));
+  if (!land) parts.push(fact('PEB', tx.peb));
+  return `<div class="facts">${parts.join('')}</div>`;
+}
+
+function priceBlock(tx) {
+  if (tx.kind === 'vente') {
+    let sub = '<span>Prix réellement obtenu</span>';
+    if (tx.asking_price) {
+      const diff = ((tx.price - tx.asking_price) / tx.asking_price) * 100;
+      sub += `<span>Prix demandé : <b>${euro(tx.asking_price)}</b> (${diff > 0 ? '+' : ''}${number(Math.round(diff * 10) / 10)} %)</span>`;
+    }
+    return `<div class="detail-price">${euro(tx.price)}</div><div class="detail-sub">${sub}</div>`;
+  }
+  let sub = '<span>Loyer mensuel hors charges</span>';
+  sub += `<span>Charges : <b>${tx.charges != null ? `${euro(tx.charges)}/mois` : 'inconnues'}</b></span>`;
+  if (tx.asking_rent) sub += `<span>Loyer demandé : <b>${euro(tx.asking_rent)}</b></span>`;
+  return `<div class="detail-price">${euro(tx.rent)} <small>/mois HC</small></div><div class="detail-sub">${sub}</div>`;
+}
+
+export function initSheet(handlers) {
+  ctx = { handlers, results: [] };
+  $('#sheet-close').addEventListener('click', () => handlers.close());
+  $('#sheet-prev').addEventListener('click', () => step(-1));
+  $('#sheet-next').addEventListener('click', () => step(1));
+  document.addEventListener('keydown', (e) => {
+    if ($('#sheet').hidden || !$('#editor').hidden || e.target.closest('input, textarea, select')) return;
+    if (e.key === 'Escape') handlers.close();
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+  });
+  // Glisser la poignée vers le haut / bas (smartphone)
+  let y0 = null;
+  const head = $('.sheet-head');
+  head.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+  head.addEventListener('touchend', (e) => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0;
+    const sheet = $('#sheet');
+    if (dy < -40) sheet.classList.add('expanded');
+    else if (dy > 60) { if (sheet.classList.contains('expanded')) sheet.classList.remove('expanded'); else handlers.close(); }
+    y0 = null;
+  });
+}
+
+export function setResults(results) { if (ctx) ctx.results = results; }
+
+function step(delta) {
+  const sel = store.state.selected;
+  if (!sel || !ctx.results.length) return;
+  let i = ctx.results.findIndex((r) => r.unit.id === sel.unitId);
+  if (i < 0) i = 0; else i = (i + delta + ctx.results.length) % ctx.results.length;
+  const r = ctx.results[i];
+  ctx.handlers.select({ addressId: r.address.id, unitId: r.unit.id, txId: r.tx.id }, { reveal: true });
+}
+
+function updateNav() {
+  const sel = store.state.selected;
+  const n = ctx.results.length;
+  const i = sel?.unitId ? ctx.results.findIndex((r) => r.unit.id === sel.unitId) : -1;
+  $('#sheet-pos').textContent = i >= 0 ? `${i + 1} / ${n}` : '';
+  $('#sheet-prev').disabled = $('#sheet-next').disabled = n < 2 || i < 0;
+}
+
+// Choix de l'unité quand plusieurs lots partagent la même adresse
+export function renderUnitChooser(addressId) {
+  const a = store.findAddress(addressId);
+  const items = ctx.results.filter((r) => r.address.id === addressId);
+  $('#sheet').hidden = false;
+  updateNav();
+  $('#sheet-pos').textContent = `${items.length} lots`;
+  $('#sheet-body').innerHTML = `
+    <div class="detail-head">
+      <div class="detail-kicker"><span class="detail-type">${items.length} logements ou lots à cette adresse</span></div>
+      <div class="detail-address"><b>${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}</b>, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
+      ${items[0]?.dist != null ? `<div class="detail-sub">à ${distance(items[0].dist)} à vol d’oiseau</div>` : ''}
+    </div>
+    <h3 class="section-title">Choisissez l’unité</h3>
+    <div class="unit-pick">${items.map((r) => refCard(r, { showDist: false })).join('')}</div>
+    <div class="detail-actions"><button type="button" class="btn btn-secondary" data-act="add-unit">Ajouter un lot à cette adresse</button></div>`;
+  $('#sheet-body').scrollTop = 0;
+  $('#sheet-body').onclick = (e) => {
+    const card = e.target.closest('.ref');
+    if (card) {
+      const r = items.find((x) => x.unit.id === card.dataset.unit);
+      ctx.handlers.select({ addressId, unitId: r.unit.id, txId: r.tx.id, fromChooser: true });
+    } else if (e.target.closest('[data-act=add-unit]')) ctx.handlers.addUnit(a);
+  };
+}
+
+export async function renderDetail(sel) {
+  const found = store.findUnit(sel.unitId);
+  if (!found) { ctx.handlers.close(); return; }
+  const { address: a, unit: u } = found;
+  const r = ctx.results.find((x) => x.unit.id === u.id);
+  const tx = u.transactions.find((t) => t.id === sel.txId) || r?.tx || u.transactions[0];
+  const siblings = ctx.results.filter((x) => x.address.id === a.id && x.unit.id !== u.id);
+  const dist = r?.dist ?? null;
+  $('#sheet').hidden = false;
+  updateNav();
+  const verb = tx.kind === 'vente' ? 'Vendu le' : 'Loué le';
+  const body = $('#sheet-body');
+  body.innerHTML = `
+    ${sel.fromChooser ? `<button type="button" class="back-link" data-act="chooser">${icons.back}Retour aux ${siblings.length + 1} lots</button>` : ''}
+    <div class="detail-head">
+      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u))}</span>
+        ${u.is_demo ? '<span class="tag-demo">Démo – fictif</span>' : ''}</div>
+      ${priceBlock(tx)}
+      <div class="detail-sub"><span>${verb} <b>${date(tx.tx_date)}</b></span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
+      <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
+    </div>
+    ${factsHtml(u, tx)}
+    ${tx.photo_id ? `<img class="detail-photo skel" src="/api/photos/${tx.photo_id}" alt="Photo du bien" loading="lazy" onload="this.classList.remove('skel')">` : ''}
+    <div id="detail-extra">
+      <h3 class="section-title">Historique de ce lot</h3>
+      <div class="history"><div class="skel skel-line" style="height:52px"></div></div>
+    </div>
+    ${siblings.length ? `<h3 class="section-title">Autres lots à cette adresse (${siblings.length})</h3>
+      <div class="unit-pick">${siblings.map((x) => refCard(x, { showDist: false })).join('')}</div>` : ''}
+    <div class="detail-actions">
+      <button type="button" class="btn btn-secondary" data-act="edit">Modifier</button>
+      <button type="button" class="btn btn-secondary" data-act="new-tx">${tx.kind === 'location' ? 'Nouvelle location de ce lot' : 'Nouvelle transaction'}</button>
+      <button type="button" class="btn btn-ghost" data-act="add-unit">Autre lot à cette adresse</button>
+      <button type="button" class="btn btn-danger" data-act="archive">Archiver</button>
+    </div>`;
+  if (!sel.keepScroll) body.scrollTop = 0;
+  body.onclick = (e) => {
+    const b = e.target.closest('[data-act], .ref, .hist');
+    if (!b) return;
+    if (b.classList.contains('ref')) {
+      const x = ctx.results.find((y) => y.unit.id === b.dataset.unit);
+      ctx.handlers.select({ addressId: a.id, unitId: x.unit.id, txId: x.tx.id, fromChooser: sel.fromChooser });
+    } else if (b.classList.contains('hist')) {
+      ctx.handlers.select({ ...sel, txId: b.dataset.tx, keepScroll: true });
+    } else if (b.dataset.act === 'chooser') ctx.handlers.chooser(a.id);
+    else if (b.dataset.act === 'edit') ctx.handlers.edit(u.id, tx.id);
+    else if (b.dataset.act === 'new-tx') ctx.handlers.newTx(u.id, tx.kind);
+    else if (b.dataset.act === 'add-unit') ctx.handlers.addUnit(a);
+    else if (b.dataset.act === 'archive') ctx.handlers.archive(tx.id);
+    else if (b.dataset.act === 'notes') toggleNotes(b);
+  };
+
+  // Détails complets (historique, notes) : chargés à la demande, silhouette pendant le chargement
+  let full = detailCache.get(u.id);
+  if (!full || full.updated_at !== u.updated_at || full.transactions.length !== u.transactions.length) {
+    try { full = await api(`/units/${u.id}`); detailCache.set(u.id, full); }
+    catch { $('#detail-extra').innerHTML = '<p class="field-hint">Historique indisponible hors connexion.</p>'; return; }
+  }
+  if (store.state.selected?.unitId !== u.id) return;
+  const ftx = full.transactions.find((t) => t.id === tx.id);
+  $('#detail-extra').innerHTML = `
+    <h3 class="section-title">Historique de ce lot (${full.transactions.length})</h3>
+    <div class="history">${full.transactions.map((t) => `<button type="button" class="hist${t.id === tx.id ? ' current' : ''}" data-tx="${t.id}">
+      ${badge(t.kind)}<span><b>${t.kind === 'vente' ? euro(t.price) : `${euro(t.rent)}/mois HC`}</b><br><small>${t.kind === 'vente' ? 'Vendu' : 'Loué'} le ${date(t.tx_date)}</small></span>
+      <small>${t.id === tx.id ? 'Affichée' : 'Voir'}</small></button>`).join('')}</div>
+    ${ftx?.notes ? `<h3 class="section-title">Notes personnelles</h3>
+      <button type="button" class="btn btn-secondary" data-act="notes" aria-expanded="false">${icons.eye}Afficher mes notes</button>
+      <div class="notes-box" id="notes-box" hidden>${esc(ftx.notes)}</div>` : ''}`;
+}
+
+function toggleNotes(btn) {
+  const box = $('#notes-box');
+  box.hidden = !box.hidden;
+  btn.setAttribute('aria-expanded', String(!box.hidden));
+  btn.innerHTML = `${icons.eye}${box.hidden ? 'Afficher mes notes' : 'Masquer mes notes'}`;
+}
+
+export function invalidateDetail(unitId) { if (unitId) detailCache.delete(unitId); else detailCache.clear(); }
+
+export function hideSheet() {
+  $('#sheet').hidden = true;
+  $('#sheet').classList.remove('expanded');
+  $('#sheet-body').innerHTML = '';
+}

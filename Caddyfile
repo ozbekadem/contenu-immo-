@@ -1,0 +1,5 @@
+# Remplacez par votre nom de domaine (il doit pointer vers l'adresse IP du serveur).
+mypinmap.example.be {
+	encode gzip
+	reverse_proxy app:3000
+}

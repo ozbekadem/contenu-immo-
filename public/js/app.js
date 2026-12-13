@@ -1,0 +1,360 @@
+import { api, setUnauthorizedHandler, NetworkError } from './api.js';
+import { store, computeResults, groupByAddress, RADII } from './store.js';
+import { $, $$, toast, isDesktop } from './ui.js';
+import * as mapMod from './map.js';
+import { initSearch, loadGazetteer, setSearchText, close as closeSuggestions } from './search.js';
+import { renderList, renderContext, renderActiveFilters, renderFiltersPanel, initFilters, renderSkeletonList, markSelected } from './results.js';
+import { initSheet, setResults, renderDetail, renderUnitChooser, hideSheet, invalidateDetail } from './sheet.js';
+import { initEditor, openEditor, editorOpen } from './editor.js';
+import { initSettings, openSettings } from './settings.js';
+
+let results = [];
+let groups = [];
+let viewBeforeSheet = null; // position de la carte avant ouverture d'une fiche
+
+// ---------------- Connexion ----------------
+async function boot() {
+  let s;
+  try { s = await api('/session'); } catch { s = { authenticated: false }; }
+  if (!s.authenticated) return showLogin(s);
+  startApp();
+}
+
+function showLogin(s = {}) {
+  $('#app').hidden = true;
+  $('#login').hidden = false;
+  const form = $('#login-form');
+  const err = $('#login-error');
+  if (s.accountConfigured === false) {
+    err.textContent = 'Aucun compte n’est encore configuré sur ce serveur. Lancez « npm run setup » sur l’ordinateur qui l’héberge.';
+    err.hidden = false;
+  }
+  form.querySelector('.pw-toggle').onclick = (e) => {
+    const i = form.password;
+    i.type = i.type === 'password' ? 'text' : 'password';
+    e.target.textContent = i.type === 'password' ? 'Afficher' : 'Masquer';
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    err.hidden = true;
+    const btn = form.querySelector('[type=submit]');
+    btn.disabled = true; btn.textContent = 'Connexion…';
+    try {
+      await api('/login', { method: 'POST', body: { username: form.username.value, password: form.password.value } });
+      location.reload();
+    } catch (ex) {
+      err.textContent = ex instanceof NetworkError ? 'Serveur injoignable. Vérifiez votre connexion.' : ex.message;
+      err.hidden = false;
+      btn.disabled = false; btn.textContent = 'Se connecter';
+    }
+  };
+  form.username.focus();
+}
+
+setUnauthorizedHandler(() => {
+  if (editorOpen()) { toast('Session expirée : votre saisie est conservée. Reconnectez-vous.', { type: 'err', duration: 8000 }); return; }
+  showLogin();
+});
+
+// ---------------- Application ----------------
+async function startApp() {
+  $('#login').hidden = true;
+  $('#app').hidden = false;
+  store.load();
+  renderSkeletonList();
+  store.config = await api('/config');
+  document.title = store.config.appName;
+  mapMod.initMap($('#map'), { onSelect: onMarker });
+  store.mapCenter = () => mapMod.getMap().getCenter();
+  window.__mpmMap = () => mapMod.getMap(); // utilisé par les tests automatiques
+  await Promise.all([loadGazetteer(), reload()]);
+
+  initSearch({ onSelect: onSearchPick, onClear: clearSearch });
+  initFilters(() => toggleFilters(false));
+  initSheet({
+    close: closeSheet,
+    select: (sel, opts) => select(sel, opts),
+    chooser: (addressId) => { store.set({ selected: { addressId } }); renderUnitChooser(addressId); },
+    edit: (unitId, txId) => openEditor('edit', { unitId, txId }),
+    newTx: (unitId, kind) => openEditor('new-tx', { unitId, kind }),
+    addUnit: (address) => openEditor('add-unit', { address }),
+    archive,
+  });
+  initEditor({ saved: onSaved });
+  initSettings({ reload });
+
+  // Contrôles
+  $$('#kind-seg [data-kind]').forEach((b) => b.addEventListener('click', () => store.set({ kind: b.dataset.kind })));
+  $('#more-filters-btn').addEventListener('click', () => toggleFilters());
+  $('#add-btn').addEventListener('click', () => openEditor('new'));
+  $('#fab-add').addEventListener('click', () => openEditor('new'));
+  $('#settings-btn').addEventListener('click', openSettings);
+  $('#fit-btn').addEventListener('click', () => mapMod.fitTo(store.state.search, groups));
+  $('#locate-btn').addEventListener('click', locate);
+  $('#results-head').addEventListener('click', () => {
+    if (isDesktop()) return;
+    const order = { peek: 'half', half: 'peek', full: 'half' };
+    setPanel(order[store.state.panel] || 'half');
+  });
+  $('#results-list').addEventListener('click', (e) => {
+    const card = e.target.closest('.ref');
+    if (card) select({ addressId: card.dataset.address, unitId: card.dataset.unit }, { reveal: true });
+  });
+  $('#results-list').addEventListener('mouseover', (e) => { const c = e.target.closest('.ref'); if (c) mapMod.highlight(c.dataset.address, true); });
+  $('#results-list').addEventListener('mouseout', (e) => { const c = e.target.closest('.ref'); if (c) mapMod.highlight(c.dataset.address, false); });
+  let scrollT;
+  $('#results-list').addEventListener('scroll', () => {
+    clearTimeout(scrollT);
+    scrollT = setTimeout(() => { store.state.listScroll = $('#results-list').scrollTop; store.save(); }, 120);
+  }, { passive: true });
+  swipePanel();
+  window.addEventListener('resize', () => mapMod.invalidate());
+
+  // Restaure exactement l'état précédent (recherche, rayon, filtres, liste, fiche)
+  let lastKey = '';
+  store.on(() => {
+    const key = JSON.stringify([store.state.kind, store.state.filters, store.state.search]);
+    if (key !== lastKey) { lastKey = key; refresh(); }
+  });
+  lastKey = JSON.stringify([store.state.kind, store.state.filters, store.state.search]);
+  setSearchText(searchText(store.state.search));
+  refresh({ keepScroll: true });
+  setPanel(store.state.panel || 'peek', { silent: true });
+  $('#results-list').scrollTop = store.state.listScroll || 0;
+  if (!store.mapView()) mapMod.fitTo(store.state.search, groups, { animate: false });
+  const sel = store.state.selected;
+  if (sel?.unitId) select(sel, { reveal: false, restoring: true });
+  else if (sel?.addressId) onMarker(sel.addressId);
+}
+
+async function reload() {
+  try {
+    const r = await api('/references');
+    store.addresses = r.addresses;
+    store.stats = r.stats;
+  } catch (e) {
+    if (e instanceof NetworkError) toast('Connexion au serveur impossible. Réessayez dans un instant.', { type: 'err', action: 'Réessayer', onAction: reload, duration: 10000 });
+    throw e;
+  }
+  if (store.config) refresh({ keepScroll: true });
+}
+
+function searchText(s) {
+  if (!s) return '';
+  if (s.mode === 'radius') return s.label;
+  return s.level === 'commune' ? `${s.name} (commune)` : `${s.name} (${s.cp})`;
+}
+
+function refresh({ keepScroll = false } = {}) {
+  if (!store.config) return;
+  const st = store.state;
+  $$('#kind-seg [data-kind]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.kind === st.kind)));
+  results = computeResults();
+  groups = groupByAddress(results);
+  setResults(results);
+  const listEl = $('#results-list');
+  const y = listEl.scrollTop;
+  renderList(results, {
+    radius: setRadius, wholeCommune, add: () => openEditor('new'),
+    showNearest: (r) => { setRadius(RADII[RADII.length - 1]); mapMod.getMap().setView([r.address.lat, r.address.lng], 15); select({ addressId: r.address.id, unitId: r.unit.id }, { reveal: true }); },
+  });
+  if (keepScroll) listEl.scrollTop = y;
+  renderContext({ radius: setRadius, clear: clearSearch, wholeCommune });
+  renderActiveFilters();
+  if (!$('#filters-panel').hidden) renderFiltersPanel();
+  mapMod.renderMarkers(groups, st.selected?.addressId);
+  mapMod.renderOrigin(st.search);
+  // la fiche ouverte reste cohérente avec les résultats (navigation précédent / suivant)
+  if (st.selected?.unitId && !$('#sheet').hidden) {
+    if (results.some((r) => r.unit.id === st.selected.unitId) || store.findUnit(st.selected.unitId)) renderDetail({ ...st.selected, keepScroll: true });
+    else closeSheet();
+  }
+}
+
+// ---------------- Recherche ----------------
+function onSearchPick(item) {
+  closeSuggestions();
+  if (item.type === 'mine') {
+    const a = item.a;
+    setSearchText('');
+    mapMod.getMap().setView([a.lat, a.lng], Math.max(mapMod.getMap().getZoom(), 16));
+    onMarker(a.id);
+    return;
+  }
+  let search;
+  if (item.type === 'commune') search = { mode: 'territory', level: 'commune', ins: item.c.ins, name: item.c.name, bbox: item.c.b };
+  else if (item.type === 'localite') search = { mode: 'territory', level: 'localite', ins: item.l.ins, cp: item.l.cp, name: item.l.l, commune: item.l.c, bbox: item.l.b };
+  else {
+    const r = item.r;
+    const prevRadius = store.state.search?.mode === 'radius' ? store.state.search.radius : 1000;
+    search = { mode: 'radius', label: r.label, sub: r.sub ? `${r.sub}.` : '', lat: r.lat, lng: r.lng, radius: prevRadius };
+  }
+  closeSheet({ restoreView: false });
+  store.set({ search, selected: null, listScroll: 0 });
+  setSearchText(searchText(search));
+  $('#results-list').scrollTop = 0;
+  mapMod.fitTo(search, groups);
+  if (!isDesktop() && store.state.panel === 'peek') setPanel('half');
+}
+
+function setRadius(radius) {
+  const s = store.state.search;
+  if (s?.mode !== 'radius') return;
+  store.set({ search: { ...s, radius } });
+  mapMod.fitTo(store.state.search, groups);
+}
+
+function wholeCommune() {
+  const s = store.state.search;
+  if (s?.mode !== 'territory') return;
+  const ins = s.ins;
+  import('./search.js').then(({ communeInfo }) => {
+    const c = communeInfo(ins);
+    const search = { mode: 'territory', level: 'commune', ins, name: c?.name || s.commune, bbox: c?.b || s.bbox };
+    store.set({ search });
+    setSearchText(searchText(search));
+    mapMod.fitTo(search, groups);
+  });
+}
+
+function clearSearch() {
+  store.set({ search: null });
+  setSearchText('');
+}
+
+function toggleFilters(force) {
+  const p = $('#filters-panel');
+  const open = force ?? p.hidden;
+  p.hidden = !open;
+  $('#more-filters-btn').setAttribute('aria-expanded', String(open));
+  if (open) renderFiltersPanel();
+  mapMod.invalidate();
+}
+
+// ---------------- Sélection et fiche ----------------
+function onMarker(addressId) {
+  const items = results.filter((r) => r.address.id === addressId);
+  if (!items.length) return;
+  openSheetFrame();
+  if (items.length > 1) {
+    store.set({ selected: { addressId } });
+    mapMod.renderMarkers(groups, addressId);
+    markSelected(null);
+    renderUnitChooser(addressId);
+    mapMod.revealAddress(items[0].address);
+  } else {
+    select({ addressId, unitId: items[0].unit.id, txId: items[0].tx.id }, { reveal: true });
+  }
+}
+
+function openSheetFrame() {
+  if ($('#sheet').hidden) {
+    const m = mapMod.getMap();
+    viewBeforeSheet = { center: m.getCenter(), zoom: m.getZoom() };
+  }
+}
+
+function select(sel, { reveal = true, restoring = false } = {}) {
+  const found = store.findUnit(sel.unitId);
+  if (!found) { store.set({ selected: null }); return; }
+  if (!restoring) openSheetFrame();
+  const prevAddr = store.state.selected?.addressId;
+  store.state.selected = { addressId: found.address.id, unitId: sel.unitId, txId: sel.txId, fromChooser: sel.fromChooser };
+  store.save();
+  $('#workspace').classList.add('with-sheet');
+  if (prevAddr !== found.address.id || restoring) mapMod.renderMarkers(groups, found.address.id);
+  markSelected(sel.unitId);
+  const card = $(`#results-list .ref[data-unit="${sel.unitId}"]`);
+  if (card && isDesktop()) card.scrollIntoView({ block: 'nearest' });
+  renderDetail({ ...store.state.selected, keepScroll: sel.keepScroll });
+  setTimeout(() => { mapMod.invalidate(); if (reveal) mapMod.revealAddress(found.address); }, 30);
+}
+
+function closeSheet({ restoreView = true } = {}) {
+  if ($('#sheet').hidden) return;
+  hideSheet();
+  $('#workspace').classList.remove('with-sheet');
+  store.set({ selected: null });
+  markSelected(null);
+  mapMod.renderMarkers(groups, null);
+  setTimeout(() => {
+    mapMod.invalidate();
+    if (restoreView && viewBeforeSheet) {
+      const m = mapMod.getMap();
+      if (m.getZoom() === viewBeforeSheet.zoom) {
+        // déplacement inverse au pixel près : la carte revient exactement où elle était
+        const d = m.project(viewBeforeSheet.center).subtract(m.project(m.getCenter())).round();
+        if (d.x || d.y) m.panBy(d, { animate: false });
+      } else m.setView(viewBeforeSheet.center, viewBeforeSheet.zoom, { animate: false });
+    }
+    viewBeforeSheet = null;
+  }, 30);
+  // la liste reste à la même position de défilement
+  $('#results-list').scrollTop = store.state.listScroll || 0;
+}
+
+async function archive(txId) {
+  try {
+    await api(`/transactions/${txId}/archive`, { method: 'POST' });
+  } catch (e) { toast(e.message, { type: 'err' }); return; }
+  closeSheet();
+  invalidateDetail();
+  await reload();
+  toast('Référence archivée', {
+    action: 'Annuler', duration: 8000,
+    onAction: async () => {
+      await api(`/transactions/${txId}/restore`, { method: 'POST' });
+      await reload();
+      toast('Archivage annulé', { type: 'ok' });
+    },
+  });
+}
+
+async function onSaved({ unitId, txId }) {
+  invalidateDetail(unitId);
+  await reload();
+  const visible = results.find((r) => r.unit.id === unitId);
+  if (!visible) toast('Ce bien est enregistré mais masqué par la recherche ou les filtres actuels.', { duration: 6000 });
+  select({ unitId, txId }, { reveal: true });
+  const a = store.findUnit(unitId)?.address;
+  if (a && !visible) mapMod.getMap().setView([a.lat, a.lng], 16);
+}
+
+// ---------------- Panneau de liste (smartphone) ----------------
+function setPanel(state, { silent = false } = {}) {
+  const el = $('#results');
+  el.dataset.state = state;
+  $('#results-toggle').textContent = state === 'peek' ? 'Voir la liste' : 'Voir la carte';
+  if (!silent) { store.state.panel = state; store.save(); }
+  if (state !== 'peek') $('#results-list').scrollTop = store.state.listScroll || 0;
+}
+
+function swipePanel() {
+  let y0 = null;
+  const head = $('#results-head');
+  head.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+  head.addEventListener('touchend', (e) => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0;
+    const s = store.state.panel;
+    if (Math.abs(dy) > 40) e.preventDefault(); // évite le « clic » qui suivrait le glissement
+    if (dy < -40) setPanel(s === 'peek' ? 'half' : 'full');
+    else if (dy > 40) setPanel(s === 'full' ? 'half' : 'peek');
+    y0 = null;
+  });
+}
+
+function locate() {
+  if (!navigator.geolocation) return toast('Localisation indisponible sur cet appareil.', { type: 'err' });
+  navigator.geolocation.getCurrentPosition(
+    (p) => mapMod.getMap().setView([p.coords.latitude, p.coords.longitude], 16),
+    () => toast('Position introuvable. Autorisez la localisation pour ce site.', { type: 'err' }),
+    { enableHighAccuracy: true, timeout: 10000 },
+  );
+}
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+
+boot();
