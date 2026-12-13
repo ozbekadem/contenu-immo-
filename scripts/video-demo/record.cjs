@@ -54,15 +54,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const refs = [
       { a: { street: 'Rue Ferme Blanche', number: '51', postal_code: '6060', localite: 'Gilly', commune: 'Charleroi', commune_ins: '52011', lat: 50.42455, lng: 4.49454 },
         u: { property_type: 'maison', bedrooms: 3, living_area: 128, land_area: 290, garden: 1, terrace: 1, parking: 0 },
-        t: { kind: 'vente', tx_date: '2025-09-18', price: 212000, asking_price: 225000, condition: 'bon', peb: 'D' } },
+        t: { kind: 'vente', tx_date: '2025-09-18', price: 212000, asking_price: 225000, condition: 'bon', peb: 'D' }, photo: 'ferme-blanche' },
       { a: { street: 'Rue de l’Oseraie', number: '2', postal_code: '6200', localite: 'Châtelineau', commune: 'Châtelet', commune_ins: '52012', lat: 50.42011, lng: 4.50509 },
         u: { property_type: 'maison', bedrooms: 4, living_area: 165, land_area: 520, garden: 1, terrace: null, parking: 1 },
-        t: { kind: 'vente', tx_date: '2025-05-06', price: 268500, asking_price: 279000, condition: 'renove', peb: 'C' } },
+        t: { kind: 'vente', tx_date: '2025-05-06', price: 268500, asking_price: 279000, condition: 'renove', peb: 'C' }, photo: 'oseraie' },
       { a: { street: 'Rue du Fayt', number: '146', postal_code: '6200', localite: 'Châtelineau', commune: 'Châtelet', commune_ins: '52012', lat: 50.42387, lng: 4.50231 },
         u: { label: 'Appartement 1er étage', property_type: 'appartement', bedrooms: 2, living_area: 82, garden: 0, terrace: 1, parking: null },
-        t: { kind: 'location', tx_date: '2025-10-01', rent: 720, charges: 85, asking_rent: 750, condition: 'bon', peb: 'C' } },
+        t: { kind: 'location', tx_date: '2025-10-01', rent: 720, charges: 85, asking_rent: 750, condition: 'bon', peb: 'C' }, photo: 'fayt' },
     ];
     for (const r of refs) {
+      // photo d'illustration fictive (façade dessinée)
+      const photoId = uuid();
+      const blob = await (await fetch(`/demo-photos/${r.photo}.jpg`)).blob();
+      await api(`/photos/${photoId}`, { method: 'POST', raw: new Blob([blob], { type: 'image/jpeg' }) });
+      r.t.photo_id = photoId;
       await api('/save', { method: 'POST', body: {
         address: { ...r.a, id: uuid(), position_source: 'icar', is_demo: true },
         unit: { ...r.u, id: uuid(), is_demo: true },
@@ -116,10 +121,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // ---------- Intro ----------
   await page.evaluate(() => card(`<div><img src="/icons/icon.svg" alt=""><h1>MyPinMap</h1><div class="tag">Mes ventes et locations à la carte</div>
     <p>Démonstration de l’application en fonctionnement.<br>Toutes les transactions présentées sont <b>fictives</b> (« Démo – données fictives »).</p></div>`));
-  await wait(5500);
+  await wait(4500);
   await page.evaluate(() => { caption('1', 'Sur ordinateur · trois références fictives déjà encodées autour de Gilly et Châtelineau<small>La carte et la liste sont côte à côte ; chaque repère indique le prix, V = vendu, L = loué.</small>'); card(''); });
-  await wait(6500);
-  await point('#results-list .ref', 3500);
+  await wait(5000);
+  await point('#results-list .ref', 2500);
 
   // ---------- 1. Encodage d'une vente ----------
   await page.evaluate(() => caption('1', 'Encoder une nouvelle vente<small>Bouton « Ajouter un bien », puis l’adresse : le registre officiel wallon la localise.</small>'));
@@ -130,7 +135,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await tap('#addr-sugg .sugg', 400);
   await f.waitForSelector('#geo-status.ok', { timeout: 15000 });
   await page.evaluate(() => caption('1', 'Adresse localisée : le repère s’affiche avant l’enregistrement<small>Il peut être déplacé à la main si besoin.</small>'));
-  await point('#geo-status', 4500);
+  await point('#geo-status', 3500);
   await page.evaluate(() => caption('1', 'Caractéristiques du bien<small>Une maison, 3 chambres, 140 m², avec jardin. Ce qui n’est pas connu reste vide.</small>'));
   await tap('[data-ptype=maison]', 700);
   await type('[data-path="unit.bedrooms"]', '3', 400);
@@ -140,22 +145,38 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await tap('.kind-toggle [data-kind=vente]', 700);
   await type('[data-path="tx.tx_date"]', '14112025', 500);
   await type('[data-path="tx.price"]', '239000', 600);
-  await type('[data-path="tx.asking_price"]', '249000', 1800);
+  await type('[data-path="tx.asking_price"]', '249000', 1200);
+  await page.evaluate(() => caption('1', 'La photo de l’annonce<small>Prise avec le téléphone ou choisie sur l’ordinateur ; elle est réduite automatiquement et stockée dans l’espace privé.</small>'));
+  {
+    const { x, y } = await box('[data-act=photo]');
+    await page.evaluate(([a, b]) => cursorTo(a, b), [x, y]);
+    await wait(800);
+    await page.evaluate(([a, b]) => ripple(a, b), [x, y]);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), f.click('[data-act=photo]')]);
+    await chooser.setFiles(path.join(DIR, 'photos', 'pirotia.jpg'));
+    await f.waitForSelector('#photo-zone .photo-preview');
+    await wait(400);
+    await point('#photo-zone .photo-preview', 3000);
+  }
   await page.evaluate(() => caption('1', 'Enregistrer<small>« Enregistrement en cours… » puis « Bien enregistré » une fois confirmé par la base.</small>'));
   await tap('#save-btn', 200);
   await f.waitForSelector('.toast.ok', { timeout: 20000 });
   await f.waitForSelector('#sheet:not([hidden]) .detail-price');
   await page.evaluate(() => { cursorHide(); caption('1', 'Bien enregistré : son repère est sur la carte et sa fiche est ouverte<small>Maison vendue 239 000 € le 14/11/2025 · Rue Pirotia 10, 6060 Gilly.</small>'); });
   await wait(1500);
-  await point('.pin.selected', 4500);
-  await point('#sheet .detail-price', 4500);
-  await f.locator('#sheet-body').evaluate((el) => el.scrollBy({ top: 260, behavior: 'smooth' }));
-  await wait(4500);
+  await point('.pin.selected', 3500);
+  await point('#sheet .detail-price', 4000);
+  await f.waitForFunction(() => document.querySelector('#sheet .detail-photo')?.naturalWidth > 0, null, { timeout: 15000 });
+  await f.locator('#sheet-body').evaluate((el) => el.scrollBy({ top: 150, behavior: 'smooth' }));
+  await page.evaluate(() => caption('1', 'La fiche avec la photo de l’annonce<small>Puis les caractéristiques : 3 chambres, 140 m², jardin. Ce qui n’a pas été encodé reste « Inconnu ».</small>'));
+  await point('#sheet .detail-photo', 4500);
+  await f.locator('#sheet-body').evaluate((el) => el.scrollBy({ top: 300, behavior: 'smooth' }));
+  await wait(2500);
   await page.evaluate(() => cursorHide());
 
   // ---------- 2. Rendez-vous sur smartphone ----------
-  await page.evaluate(() => card(`<div><div class="tag">2</div><h1>En rendez-vous, sur smartphone</h1>
-    <p><b>iPhone simulé</b> · chez un propriétaire, Rue de la Poudrière 30 à Gilly :<br>quelles ventes ai-je réalisées autour de chez lui ?</p></div>`));
+  await page.evaluate(() => card(`<div><div class="tag">2</div><h1>Sur smartphone</h1>
+    <p><b>iPhone simulé</b> · recherche par commune,<br>puis rendez-vous chez un propriétaire, Rue de la Poudrière 30 à Gilly.</p></div>`));
   await wait(1000);
   await cdp.send('Page.stopScreencast');
   await page.evaluate(() => { setMode('mobile'); localStorage.setItem('mpm_map_v1', JSON.stringify({ lat: 50.4232, lng: 4.4995, zoom: 15 })); sessionStorage.clear(); });
@@ -164,11 +185,24 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   mobile = true;
   await f.evaluate(() => { document.documentElement.style.overflow = 'hidden'; document.body.style.overflow = 'hidden'; });
   await wait(2500);
-  await page.evaluate(() => side('Étape 2 · rendez-vous', 'Recherche autour d’une adresse', 'Je tape l’adresse du propriétaire et choisis <b>« Autour de cette adresse »</b>.'));
+  await page.evaluate(() => side('Étape 2 · recherche par commune', 'Tout ce que j’ai fait dans une commune', 'Je tape le nom : les suggestions distinguent la <b>commune entière</b> et ses <b>localités</b>.'));
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 });
   await wait(3500);
   await page.evaluate(() => card(''));
-  await wait(1500);
+  await wait(1200);
+  await type('#search-input', 'Châtelet', 300);
+  await f.waitForSelector('#suggestions .sugg-tag.commune');
+  await point('#suggestions .sugg:has(.sugg-tag.commune)', 4500);
+  await tap('#suggestions .sugg:has(.sugg-tag.commune)', 1500);
+  await page.evaluate(() => side('Étape 2 · recherche par commune', 'Commune de Châtelet', 'La carte se cadre sur la commune ; la liste montre mes <b>ventes et locations</b> dans toutes ses localités (ici Châtelineau).'));
+  if ((await f.getAttribute('#results', 'data-state')) === 'peek') await tap('#results-head', 1000);
+  await point('#results-count', 3000);
+  await point('#results-list .ref', 4000);
+  await page.evaluate(() => side('Étape 2 · recherche par commune', 'Les filtres s’appliquent aussi', '<b>Tous / Ventes / Locations</b> et <b>Plus de filtres</b> (type, chambres, jardin, période) fonctionnent aussi sur une commune ou une localité.'));
+  await page.evaluate(() => cursorHide());
+  await wait(3000);
+  await tap('#search-clear', 1000);
+  await page.evaluate(() => side('Étape 2 · rendez-vous', 'Recherche autour d’une adresse', 'Chez le propriétaire : je tape son adresse et choisis <b>« Autour de cette adresse »</b>.'));
   await type('#search-input', 'Rue de la Poudrière 30', 300);
   await f.waitForSelector('#suggestions .sugg:has-text("Autour")', { timeout: 15000 });
   await wait(2200);
@@ -177,26 +211,27 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => side('Étape 2 · rendez-vous', 'Mes ventes à moins de 500 m', 'Je garde uniquement les <b>Ventes</b>, rayon <b>500 m</b>.<br>Le cercle et le point de départ sont sur la carte.'));
   await tap('#kind-seg [data-kind=vente]', 600);
   await tap('#context [data-radius="500"]', 1500);
-  await point('#results-count', 5500);
+  await point('#results-count', 4500);
   await tap('#results-head', 1200);
   await page.evaluate(() => side('Étape 2 · rendez-vous', '2 ventes à moins de 500 m', 'Triées <b>de la plus proche à la plus éloignée</b>, avec la distance à vol d’oiseau.'));
-  await point('#results-list .ref-dist', 6500);
+  await point('#results-list .ref-dist', 5500);
   await page.evaluate(() => side('Étape 2 · rendez-vous', 'J’élargis à 1 km', 'Une <b>vente supplémentaire</b> apparaît, à Châtelineau : une autre commune (Châtelet), mais bien dans le rayon.'));
   await tap('#context [data-radius="1000"]', 1200);
   if ((await f.getAttribute('#results', 'data-state')) === 'peek') await tap('#results-head', 1000);
-  await point('#results-list .ref:has-text("Oseraie")', 6500);
+  await point('#results-list .ref:has-text("Oseraie")', 5500);
   await page.evaluate(() => side('Étape 2 · rendez-vous', 'La fiche de cette vente', 'Prix réellement obtenu, date de la vente et <b>distance</b> depuis chez le propriétaire.<br>La carte reste visible au-dessus.'));
   await tap('#results-list .ref:has-text("Oseraie")', 1500);
   await f.waitForSelector('#sheet:not([hidden]) .detail-price');
   await point('#sheet .detail-price', 4500);
-  await point('#sheet .detail-sub', 5000);
-  await page.evaluate(() => cursorHide());
-  await f.locator('#sheet-body').evaluate((el) => el.scrollBy({ top: 240, behavior: 'smooth' }));
-  await wait(4000);
+  await point('#sheet .detail-sub', 4500);
+  await page.evaluate(() => { cursorHide(); side('Étape 2 · rendez-vous', 'La photo de l’annonce', 'Juste sous le prix : je reconnais le bien d’un coup d’œil, puis ses caractéristiques.'); });
+  await f.waitForFunction(() => document.querySelector('#sheet .detail-photo')?.naturalWidth > 0, null, { timeout: 15000 });
+  await f.locator('#sheet-body').evaluate((el) => el.scrollBy({ top: 150, behavior: 'smooth' }));
+  await wait(4500);
   await f.locator('#sheet-body').evaluate((el) => el.scrollTo({ top: 0, behavior: 'smooth' }));
   await wait(1200);
   await page.evaluate(() => side('Étape 2 · rendez-vous', 'Je referme la fiche', 'Retour à la carte : <b>recherche, rayon, filtres et liste</b> sont conservés.'));
-  await tap('#sheet-close', 4500);
+  await tap('#sheet-close', 4000);
   await page.evaluate(() => cursorHide());
   await wait(1500);
 
@@ -208,10 +243,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.evaluate(() => side('Étape 3 · locations', 'Loyer et charges', 'Le <b>loyer mensuel hors charges</b> est affiché en grand ; les <b>charges</b> sont indiquées à part.'));
   await tap('#results-list .ref:has-text("Fayt")', 1500);
   await f.waitForSelector('#sheet:not([hidden]) .detail-price');
-  await point('#sheet .detail-price', 7500);
+  await point('#sheet .detail-price', 6000);
   await page.evaluate(() => cursorHide());
-  await f.locator('#sheet-body').evaluate((el) => el.scrollBy({ top: 240, behavior: 'smooth' }));
-  await wait(5000);
+  await f.locator('#sheet-body').evaluate((el) => el.scrollBy({ top: 170, behavior: 'smooth' }));
+  await wait(4500);
   await tap('#sheet-close', 2500);
   await page.evaluate(() => cursorHide());
 

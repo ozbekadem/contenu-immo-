@@ -138,8 +138,8 @@ export async function renderDetail(sel) {
       <div class="detail-sub"><span>${verb} <b>${date(tx.tx_date)}</b></span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
       <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
     </div>
-    ${factsHtml(u, tx)}
     ${tx.photo_id ? `<img class="detail-photo skel" data-photo="${tx.photo_id}" alt="Photo du bien">` : ''}
+    ${factsHtml(u, tx)}
     <div id="detail-extra">
       <h3 class="section-title">Historique de ce lot</h3>
       <div class="history"><div class="skel skel-line" style="height:52px"></div></div>
