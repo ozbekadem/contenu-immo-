@@ -127,6 +127,15 @@ async function getUnit(id) {
     run(() => sb.from('addresses').select('*').eq('id', unit.address_id).single()),
     run(() => sb.from('transactions').select('*').eq('unit_id', id).is('archived_at', null).order('tx_date', { ascending: false })),
   ]);
+  const ids = txs.map((t) => t.id);
+  const { data: photos } = ids.length
+    ? await run(() => sb.from('photos').select('id,transaction_id,position,room,mime').in('transaction_id', ids).order('position'))
+    : { data: [] };
+  for (const t of txs) {
+    t.photos = photos.filter((p) => p.transaction_id === t.id);
+    // ancienne photo unique non encore rattachée : affichée comme galerie d'une photo
+    if (!t.photos.length && t.photo_id) t.photos = [{ id: t.photo_id, position: 0, room: null }];
+  }
   return { ...unit, address, transactions: txs };
 }
 
@@ -138,13 +147,21 @@ async function save(body = {}) {
   const va = validateAddress(a); Object.assign(errors, va.errors);
   const vu = validateUnit(u); Object.assign(errors, vu.errors);
   const vt = t ? validateTransaction(t) : null; if (vt) Object.assign(errors, vt.errors);
+  let photos = null;
+  if (Array.isArray(body.photos)) {
+    if (body.photos.length > 40) errors['tx.photo'] = 'Au maximum 40 photos par transaction.';
+    if (body.photos.some((ph) => !isId(ph.id))) errors['tx.photo'] = 'Identifiant de photo invalide.';
+    photos = body.photos.map((ph) => ({ id: ph.id, room: ph.room ? String(ph.room).trim().slice(0, 40) : null }));
+  }
   if (Object.keys(errors).length) throw new ApiError('Certains champs sont à corriger.', 422, { fields: errors });
   const { data } = await run(() => sb.rpc('save_reference', {
     p_address: { ...va.value, id: a.id, is_demo: Boolean(a.is_demo) },
     p_unit: { ...vu.value, id: u.id, is_demo: Boolean(u.is_demo) },
     p_tx: vt ? { ...vt.value, id: t.id, is_demo: Boolean(t.is_demo) } : null,
+    p_photos: vt ? photos : null,
   }));
   if (data?.error) throw new ApiError(data.error, 422, { error: data.error });
+  if (data?.removed_photos?.length) await removePhotoFiles(data.removed_photos).catch(() => {});
   return { ok: true, unit: await getUnit(u.id) };
 }
 

@@ -19,7 +19,7 @@ une carte, une recherche par commune/localité ou autour de l’adresse d’un c
 | **Accueil = carte** | Carte plein écran, barre de recherche, filtres *Tous / Ventes / Locations*, bouton « Ajouter un bien », liste repliable en bas | Liste à gauche, carte au centre |
 | **Fiche du bien** | Feuille qui monte du bas (la carte reste visible au-dessus), précédent / suivant | Panneau à droite (ou au-dessus de la liste si l’écran est plus étroit) |
 | **Choix de l’unité** | Quand plusieurs lots partagent une adresse, le repère commun propose la liste des lots | idem |
-| **Encodage** | Plein écran, 5 étapes : adresse (localisée + repère déplaçable) → lot/unité → caractéristiques → transaction → photo et notes | Fenêtre centrale |
+| **Encodage** | Plein écran, 5 étapes : adresse (localisée + repère déplaçable) → lot/unité → caractéristiques → transaction → photos et notes | Fenêtre centrale |
 | **Réglages** | Sauvegarde .zip (fiches + photos) et restauration, archives (restaurer / supprimer définitivement), fond de carte, données de démo, déconnexion | idem |
 
 ### Adresses, unités et transactions
@@ -30,11 +30,24 @@ ADRESSE  (un repère sur la carte : rue, n°, code postal, localité, commune, p
         type, chambres, surfaces, jardin, terrasse, parking   — inconnu = vide, jamais « Non » ni 0
         └── TRANSACTION  (vente ou location, datée)
               vente : prix obtenu (+ prix demandé)   location : loyer HC, charges (+ loyer demandé)
-              état général, PEB, photo, notes personnelles, archivage réversible
+              état général, PEB, galerie de photos (pièces nommées, photo principale), notes personnelles, archivage réversible
 ```
 
 * Relouer l’appartement 011 trois ans plus tard = **nouvelle transaction** sur la même unité : l’ancienne reste dans l’historique.
 * Encoder un deuxième lot à une adresse existante : le formulaire le détecte et propose de le **rattacher** au même repère.
+
+### Galerie de photos
+
+* **Encodage** (étape 5) : « Ajouter des photos » ouvre la photothèque ou l’appareil photo de l’iPhone. On peut en ajouter
+  plusieurs d’un coup (40 au maximum par transaction) ; elles sont réduites à 1600 px avant l’envoi. Pour chaque photo :
+  * le nom de la pièce, facultatif (Cuisine, Séjour, Salle de bains, Jardin… ou texte libre) ;
+  * ★ pour en faire la photo principale ;
+  * ‹ › pour changer l’ordre ;
+  * « Retirer ».
+* **Fiche** : la photo principale en grand avec le nombre de photos, puis une bande de vignettes légendées.
+  Toucher une photo l’ouvre en plein écran ; on passe aux suivantes en glissant le doigt (flèches et clavier sur ordinateur).
+* **Une galerie par transaction** : une relocation après rénovation démarre sans photos. Les photos de l’ancienne
+  location restent visibles en touchant cette location dans l’historique du lot.
 
 ### Choix techniques (simples à maintenir seul)
 
@@ -83,10 +96,10 @@ un clic sur *Restore* dans le tableau de bord le relance, sans perte de données
 ### a. Projet Supabase dédié
 
 1. Créez un projet **MyPinMap**, dans une organisation qui n’héberge pas l’autre application de préférence. Région : *Frankfurt* ou *Paris*.
-2. Appliquez la migration `supabase/migrations/20261213000000_mypinmap.sql`. Elle crée :
-   * les tables et les règles d’accès ;
-   * l’espace photos privé ;
-   * la règle « compte unique ».
+2. Appliquez les migrations du dossier `supabase/migrations/`, dans l’ordre :
+   * `20261213000000_mypinmap.sql` : les tables et les règles d’accès, l’espace photos privé, la règle « compte unique » ;
+   * `20261213010000_galerie.sql` : la galerie (plusieurs photos par vente ou location, ordre, nom de la pièce).
+     Sur une base déjà remplie, chaque photo existante est rattachée à sa transaction et reste la photo principale.
 
    Deux façons de l’appliquer :
    * en ligne de commande : `npx supabase link` puis `npx supabase db push` ;
@@ -124,14 +137,15 @@ Le site applique des en-têtes de sécurité :
 
 **Réglages › Télécharger une sauvegarde** produit un fichier `mypinmap-sauvegarde-AAAA-MM-JJ.zip` qui contient :
 * `mypinmap.json` : toutes les adresses, unités et transactions, archives et notes comprises ;
-* `photos/` : toutes les photos.
+* `photos/` : toutes les photos de toutes les galeries ; leur transaction, leur ordre, le nom de la pièce et la photo principale sont dans `mypinmap.json`.
 
 C’est un .zip standard, qui s’ouvre sur Mac, Windows et iPhone. Conservez-le **hors de Supabase** : ordinateur, clé USB, iCloud Drive…
 
 **Réglages › Restaurer depuis une sauvegarde…** remet chaque fiche et chaque photo du fichier dans son état sauvegardé :
 * les fiches encodées depuis la sauvegarde restent intactes ;
 * relancer la restauration ne crée aucun doublon ;
-* une fiche supprimée définitivement revient avec sa photo.
+* une fiche supprimée définitivement revient avec toute sa galerie (même ordre, mêmes noms de pièces, même photo principale) ;
+* une sauvegarde faite avant la galerie se restaure aussi : la photo de chaque fiche redevient sa photo principale.
 
 L’offre gratuite de Supabase ne comprend pas de sauvegarde automatique consultable. Téléchargez donc une sauvegarde
 après chaque série d’encodages, par exemple chaque semaine.
@@ -147,7 +161,7 @@ npm run build && npm run serve   # → http://localhost:8080
 ```
 
 Pour développer sans toucher au projet en ligne, une copie locale complète de Supabase (Docker requis) se lance avec
-`npx supabase start` ; elle applique automatiquement la migration.
+`npx supabase start` ; elle applique automatiquement les migrations.
 
 ---
 
@@ -190,14 +204,15 @@ MPM_URL=https://….netlify.app MPM_USER=e-mail MPM_PASSWORD=… npm run test:se
 
 | Contrôle | Résultat (Chromium, ordinateur 1440 px + iPhone 13 émulé, Supabase local) |
 |---|---|
-| 1. Vente avec photo encodée sur ordinateur, retrouvée sur smartphone avec le bon prix, la bonne date et la photo | ✔ Coupure réseau simulée pendant l’enregistrement : la saisie est conservée, « Réessayer » enregistre **une seule** transaction. Les notes sont masquées par défaut. |
+| 1. Vente avec trois photos (Façade, Cuisine, Jardin ; cuisine en photo principale) encodée sur ordinateur, retrouvée sur smartphone | ✔ Coupure réseau simulée pendant l’enregistrement : la saisie est conservée, « Réessayer » enregistre **une seule** transaction. Ordre, pièces et photo principale conservés. Plein écran : glisser au doigt passe de Cuisine à Jardin puis revient à Façade. Notes masquées par défaut. |
 | 2. Recherche autour d’une adresse : bien dans le rayon même s’il est dans une autre commune | ✔ Le bien à Châtelineau (Châtelet) est absent à 500 m, présent à 1 km, et la liste est triée par distance. |
-| 3. Deux logements à la même adresse, locations successives d’une même unité | ✔ Choix 011/021 sur le repère commun, historique 620 € → 690 €. |
+| 3. Deux logements à la même adresse, locations successives d’une même unité | ✔ Choix 011/021 sur le repère commun, historique 620 € → 690 €. Relocation du 021 après travaux : la nouvelle location démarre sans photos ; « Séjour avant travaux » reste sur la location à 650 €, « Séjour rénové » va sur celle à 675 €. |
 | 4. Smartphone : fermer une fiche et retrouver carte, filtres et liste exactement | ✔ |
-| Sauvegarde .zip → suppression définitive → restauration | ✔ La fiche revient avec sa photo, son prix, sa date et ses notes, sans doublon. |
+| Sauvegarde .zip → suppression définitive → restauration | ✔ Les trois photos sont effacées puis reviennent avec leur ordre, leurs pièces et la photo principale. Prix, date et notes reviennent aussi, sans doublon. Une sauvegarde d’avant la galerie se restaure aussi. |
+| Fiche existante avant la mise à jour « galerie » | ✔ Sa photo est rattachée à sa transaction et reste affichée en photo principale. |
 | Visiteur déconnecté : tables, fiche par identifiant, enregistrement, photo par lien public ou direct, liste des photos | ✔ Tout est refusé. |
 | Inscription publique, second compte | ✔ Les deux sont refusés. |
-| Autre compte (essai) : lecture, modification, suppression, photo | ✔ Rien n’est visible ni modifiable. |
+| Autre compte (essai) : lecture, modification, suppression, photo, galerie | ✔ Rien n’est visible ni modifiable : il ne peut ni rattacher une photo du propriétaire à sa fiche, ni vider une galerie du propriétaire. |
 
 ---
 

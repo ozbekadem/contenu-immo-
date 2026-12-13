@@ -42,12 +42,13 @@ export async function openEditor(mode, opts = {}) {
   try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch { /* ignore */ }
   if (draft && mode === 'new' && !opts.ignoreDraft) {
     f = draft;
+    if (!Array.isArray(f.photos)) f.photos = [];
     render();
     toast('Saisie en cours reprise.', { action: 'Recommencer', onAction: () => { clearDraft(); openEditor('new', { ignoreDraft: true }); }, duration: 6000 });
     return;
   }
   f = { mode, address: { id: uuid(), street: '', number: '', postal_code: '', localite: '', commune: '', commune_ins: '', lat: null, lng: null, position_source: 'icar', existing: false },
-    unit: emptyUnit(), tx: emptyTx(), photo: null, addressLocked: false, unitChoice: 'new', geo: null };
+    unit: emptyUnit(), tx: emptyTx(), photos: [], addressLocked: false, unitChoice: 'new', geo: null };
   if (mode === 'new-tx' || mode === 'edit' || mode === 'add-unit') {
     const found = opts.unitId ? store.findUnit(opts.unitId) : null;
     const a = found?.address || opts.address;
@@ -66,7 +67,8 @@ export async function openEditor(mode, opts = {}) {
       const t = full.transactions.find((x) => x.id === opts.txId) || full.transactions[0];
       f.tx = { id: t.id, kind: t.kind, tx_date: fmtDate(t.tx_date), price: numStr(t.price), asking_price: numStr(t.asking_price), rent: numStr(t.rent),
         charges: numStr(t.charges), asking_rent: numStr(t.asking_rent), condition: t.condition || '', peb: t.peb || '', notes: t.notes || '', photo_id: t.photo_id, existing: true };
-      if (t.photo_id) f.photo = { id: t.photo_id, url: await photoUrl(t.photo_id).catch(() => ''), uploaded: true };
+      f.photos = await Promise.all((t.photos || []).map(async (ph) => ({
+        id: ph.id, room: ph.room || '', uploaded: true, url: await photoUrl(ph.id).catch(() => '') })));
     }
   }
   render();
@@ -206,23 +208,42 @@ function txCard() {
 }
 
 function extrasCard() {
-  return `<section class="card" id="card-extras"><h3><span class="step">5</span>Photo et notes</h3>
-    <div class="field photo-drop"><span class="field-label">Photo principale <span class="opt">(facultatif)</span></span>
+  return `<section class="card" id="card-extras"><h3><span class="step">5</span>Photos et notes</h3>
+    <div class="field photo-drop"><span class="field-label">Photos de ce bien à cette date <span class="opt">(facultatif)</span></span>
+      <span class="field-hint">Ajoutez-en plusieurs d’un coup, nommez les pièces si vous le souhaitez, et touchez ★ pour choisir la photo principale.
+        Elles restent attachées à cette ${f.tx.kind === 'location' ? 'location' : 'transaction'} : une future relocation aura ses propres photos.</span>
       <div id="photo-zone">${photoZone()}</div>
-      <input type="file" id="photo-input" accept="image/*" hidden>
+      <input type="file" id="photo-input" accept="image/*" multiple hidden>
+      <datalist id="dl-rooms">${ROOMS.map((r) => `<option value="${r}">`).join('')}</datalist>
       <span class="field-error" data-error="tx.photo" hidden></span></div>
     <div class="field"><label class="field-label" for="f-tx.notes">Notes personnelles <span class="opt">(facultatif)</span></label>
       <textarea id="f-tx.notes" data-path="tx.notes" maxlength="5000" placeholder="Visibles uniquement par vous, masquées par défaut dans la fiche.">${esc(f.tx.notes)}</textarea></div>
   </section>`;
 }
 
+const ROOMS = ['Façade', 'Séjour', 'Cuisine', 'Salle à manger', 'Salle de bains', 'Chambre', 'Bureau', 'Grenier', 'Cave', 'Garage', 'Jardin', 'Terrasse', 'Vue'];
+
+const coverId = () => (f.photos.some((p) => p.id === f.tx.photo_id) ? f.tx.photo_id : f.photos[0]?.id || null);
+
 function photoZone() {
-  const p = f.photo;
-  if (!p) return '<button type="button" class="btn btn-secondary" data-act="photo">Ajouter une photo</button>';
-  return `<img class="photo-preview" src="${esc(p.dataUrl || p.url)}" alt="Aperçu de la photo">
-    <div class="choice"><button type="button" class="btn btn-secondary" data-act="photo">Remplacer</button>
-    <button type="button" class="btn btn-ghost" data-act="photo-remove">Retirer la photo</button></div>`;
+  const cover = coverId();
+  const n = f.photos.length;
+  const tiles = f.photos.map((p, i) => `<figure class="gal-tile${p.id === cover ? ' is-cover' : ''}" data-pid="${p.id}">
+      <img src="${esc(p.dataUrl || p.url || '')}" alt="Photo ${i + 1}${p.room ? ' – ' + esc(p.room) : ''}">
+      <button type="button" class="gal-star" data-act="ph-cover" data-pid="${p.id}" aria-pressed="${p.id === cover}"
+        aria-label="${p.id === cover ? 'Photo principale' : 'Choisir comme photo principale'}">${p.id === cover ? '★ Principale' : '☆'}</button>
+      <input class="gal-room" data-room="${p.id}" list="dl-rooms" maxlength="40" placeholder="Pièce (facultatif)" value="${esc(p.room || '')}" aria-label="Nom de la pièce, photo ${i + 1}">
+      <div class="gal-tools">
+        <button type="button" data-act="ph-left" data-pid="${p.id}" aria-label="Déplacer vers la gauche" ${i === 0 ? 'disabled' : ''}>‹</button>
+        <button type="button" data-act="ph-right" data-pid="${p.id}" aria-label="Déplacer vers la droite" ${i === n - 1 ? 'disabled' : ''}>›</button>
+        <button type="button" data-act="ph-remove" data-pid="${p.id}" class="gal-del">Retirer</button>
+      </div></figure>`).join('');
+  return `<div class="gal-edit">${tiles}
+    <button type="button" class="gal-add" data-act="photo"><span>+</span>Ajouter des photos</button></div>
+    ${n ? `<span class="field-hint">${n} photo${n > 1 ? 's' : ''} · l’ordre ici est celui du défilement dans la fiche.</span>` : ''}`;
 }
+
+function refreshPhotos() { $('#photo-zone').innerHTML = photoZone(); }
 
 // ---------- Lecture / écriture des champs ----------
 function get(path) { const [o, k] = path.split('.'); return f[o]?.[k]; }
@@ -230,8 +251,8 @@ function set(path, v) { const [o, k] = path.split('.'); f[o][k] = v; }
 
 const saveDraft = debounce(() => {
   if (!f || f.mode !== 'new') return;
-  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(f)); } catch {
-    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...f, photo: null })); } catch { /* plein */ }
+  try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...f, photos: f.photos.filter((p) => p.uploaded).map(({ dataUrl, url, ...p }) => p) })); } catch {
+    try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...f, photos: [] })); } catch { /* plein */ }
   }
 }, 300);
 function clearDraft() { localStorage.removeItem(DRAFT_KEY); }
@@ -240,6 +261,11 @@ function bind() {
   const ed = $('#editor');
   ed.addEventListener('input', (e) => {
     const el = e.target;
+    if (el.dataset.room) {
+      const p = f.photos.find((x) => x.id === el.dataset.room);
+      if (p) p.room = el.value;
+      saveDraft(); return;
+    }
     if (!el.dataset.path) return;
     let v = el.value;
     if (el.dataset.path === 'tx.tx_date') {
@@ -262,7 +288,17 @@ function bind() {
     if (b.dataset.act === 'geocode') return geocodeFields();
     if (b.dataset.act === 'unlock-address') return unlockAddress();
     if (b.dataset.act === 'photo') return $('#photo-input').click();
-    if (b.dataset.act === 'photo-remove') { f.photo = null; f.tx.photo_id = null; $('#photo-zone').innerHTML = photoZone(); saveDraft(); return; }
+    if (b.dataset.act?.startsWith('ph-')) {
+      const i = f.photos.findIndex((x) => x.id === b.dataset.pid);
+      if (i < 0) return;
+      if (b.dataset.act === 'ph-cover') f.tx.photo_id = b.dataset.pid;
+      else if (b.dataset.act === 'ph-remove') f.photos.splice(i, 1);
+      else {
+        const j = b.dataset.act === 'ph-left' ? i - 1 : i + 1;
+        if (j >= 0 && j < f.photos.length) [f.photos[i], f.photos[j]] = [f.photos[j], f.photos[i]];
+      }
+      refreshPhotos(); saveDraft(); return;
+    }
     if (b.dataset.tri) {
       const v = b.dataset.v === '' ? null : Number(b.dataset.v);
       set(b.dataset.tri, v);
@@ -525,25 +561,33 @@ function markManual() {
 }
 
 // ---------- Photo ----------
+// Réduit chaque photo sur l'appareil (1600 px, JPEG) avant l'envoi : rapide même en 4G
+async function resize(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.82);
+}
+
 async function onPhoto(e) {
-  const file = e.target.files?.[0];
+  const files = [...(e.target.files || [])];
   e.target.value = '';
-  if (!file) return;
-  try {
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    const dataUrl = c.toDataURL('image/jpeg', 0.82);
-    f.photo = { id: uuid(), dataUrl, uploaded: false };
-    f.tx.photo_id = f.photo.id;
-    $('#photo-zone').innerHTML = photoZone();
-    clearError('tx.photo');
-    saveDraft();
-  } catch {
-    showError('tx.photo', 'Cette image ne peut pas être lue. Essayez une photo JPEG ou PNG.');
+  if (!files.length) return;
+  let failed = 0;
+  for (const file of files) {
+    if (f.photos.length >= 40) { showError('tx.photo', 'Au maximum 40 photos par transaction.'); break; }
+    try {
+      f.photos.push({ id: uuid(), dataUrl: await resize(file), uploaded: false, room: '' });
+      refreshPhotos();
+    } catch { failed++; }
   }
+  if (!f.photos.some((p) => p.id === f.tx.photo_id)) f.tx.photo_id = f.photos[0]?.id || null;
+  refreshPhotos();
+  if (failed) showError('tx.photo', `${failed} image${failed > 1 ? 's' : ''} n’a pas pu être lue. Essayez des photos JPEG ou PNG.`);
+  else clearError('tx.photo');
+  saveDraft();
 }
 
 // ---------- Validation et enregistrement ----------
@@ -593,7 +637,7 @@ function buildPayload() {
     parking: land || type === 'garage' ? null : u.parking,
   };
   if (type === 'studio') unit.bedrooms = 0;
-  const tx = { id: t.id, kind: t.kind, tx_date: isoDate, condition: t.condition || null, peb: land || type === 'garage' ? null : (t.peb || null), notes: t.notes, photo_id: f.photo ? f.photo.id : null };
+  const tx = { id: t.id, kind: t.kind, tx_date: isoDate, condition: t.condition || null, peb: land || type === 'garage' ? null : (t.peb || null), notes: t.notes, photo_id: coverId() };
   if (t.kind === 'vente') {
     tx.price = num('tx.price', t.price, { req: true, label: 'le prix réellement obtenu' });
     tx.asking_price = num('tx.asking_price', t.asking_price);
@@ -603,7 +647,8 @@ function buildPayload() {
     tx.asking_rent = num('tx.asking_rent', t.asking_rent);
   }
   const address = { id: a.id, street: a.street, number: a.number, postal_code: a.postal_code, localite: a.localite, commune: a.commune, commune_ins: a.commune_ins, lat: a.lat, lng: a.lng, position_source: a.position_source };
-  return { errors, payload: { address, unit, transaction: tx } };
+  const photos = f.photos.map((p) => ({ id: p.id, room: p.room || null }));
+  return { errors, payload: { address, unit, transaction: tx, photos } };
 }
 
 function showError(path, msg) {
@@ -650,10 +695,13 @@ async function save() {
   saving = true;
   setSaving('busy', '');
   try {
-    if (f.photo && !f.photo.uploaded && f.photo.dataUrl) {
-      const blob = await (await fetch(f.photo.dataUrl)).blob();
-      await api(`/photos/${f.photo.id}`, { method: 'POST', raw: blob });
-      f.photo.uploaded = true;
+    const pending = f.photos.filter((p) => !p.uploaded && p.dataUrl);
+    let k = 0;
+    for (const p of pending) {
+      setSaving('busy', pending.length > 1 ? `Envoi des photos ${++k}/${pending.length}…` : 'Envoi de la photo…');
+      const blob = await (await fetch(p.dataUrl)).blob();
+      await api(`/photos/${p.id}`, { method: 'POST', raw: blob });
+      p.uploaded = true;
     }
     const res = await api('/save', { method: 'POST', body: payload });
     clearDraft();

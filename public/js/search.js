@@ -142,6 +142,7 @@ function choose(i) {
 }
 
 export function close() {
+  seq++; // une réponse d'adresses arrivée après coup ne rouvre pas la liste
   $('#suggestions').hidden = true;
   $('#search-input').setAttribute('aria-expanded', 'false');
 }

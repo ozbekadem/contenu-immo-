@@ -4,6 +4,7 @@ import { store } from './store.js';
 import { euro, date, distance, m2, esc, number } from './format.js';
 import { $, badge, icons } from './ui.js';
 import { unitTitle, refCard } from './results.js';
+import { openLightbox, lightboxOpen } from './lightbox.js';
 
 let ctx = null; // { results, handlers }
 let detailCache = new Map();
@@ -53,7 +54,7 @@ export function initSheet(handlers) {
   $('#sheet-prev').addEventListener('click', () => step(-1));
   $('#sheet-next').addEventListener('click', () => step(1));
   document.addEventListener('keydown', (e) => {
-    if ($('#sheet').hidden || !$('#editor').hidden || e.target.closest('input, textarea, select')) return;
+    if ($('#sheet').hidden || !$('#editor').hidden || lightboxOpen() || e.target.closest('input, textarea, select')) return;
     if (e.key === 'Escape') handlers.close();
     else if (e.key === 'ArrowRight') step(1);
     else if (e.key === 'ArrowLeft') step(-1);
@@ -127,6 +128,7 @@ export async function renderDetail(sel) {
   const dist = r?.dist ?? null;
   $('#sheet').hidden = false;
   updateNav();
+  let gallery = [];
   const verb = tx.kind === 'vente' ? 'Vendu le' : 'Loué le';
   const body = $('#sheet-body');
   body.innerHTML = `
@@ -138,7 +140,7 @@ export async function renderDetail(sel) {
       <div class="detail-sub"><span>${verb} <b>${date(tx.tx_date)}</b></span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
       <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
     </div>
-    ${tx.photo_id ? `<img class="detail-photo skel" data-photo="${tx.photo_id}" alt="Photo du bien">` : ''}
+    <div id="detail-gallery">${tx.photo_id ? galleryHtml([{ id: tx.photo_id, room: null }], null) : ''}</div>
     ${factsHtml(u, tx)}
     <div id="detail-extra">
       <h3 class="section-title">Historique de ce lot</h3>
@@ -157,7 +159,10 @@ export async function renderDetail(sel) {
   body.onclick = (e) => {
     const b = e.target.closest('[data-act], .ref, .hist');
     if (!b) return;
-    if (b.classList.contains('ref')) {
+    if (b.dataset.act === 'photo') {
+      const list = gallery.length ? gallery : (tx.photo_id ? [{ id: tx.photo_id, room: null }] : []);
+      openLightbox(list, Number(b.dataset.i) || 0);
+    } else if (b.classList.contains('ref')) {
       const x = ctx.results.find((y) => y.unit.id === b.dataset.unit);
       ctx.handlers.select({ addressId: a.id, unitId: x.unit.id, txId: x.tx.id, fromChooser: sel.fromChooser });
     } else if (b.classList.contains('hist')) {
@@ -178,6 +183,12 @@ export async function renderDetail(sel) {
   }
   if (store.state.selected?.unitId !== u.id) return;
   const ftx = full.transactions.find((t) => t.id === tx.id);
+  gallery = ftx?.photos || [];
+  const gEl = $('#detail-gallery');
+  if (gallery.length > 1 || (gallery.length === 1 && (gallery[0].id !== tx.photo_id || gallery[0].room))) {
+    gEl.innerHTML = galleryHtml(gallery, tx.photo_id);
+    hydratePhotos(gEl);
+  } else if (!gallery.length) gEl.innerHTML = '';
   $('#detail-extra').innerHTML = `
     <h3 class="section-title">Historique de ce lot (${full.transactions.length})</h3>
     <div class="history">${full.transactions.map((t) => `<button type="button" class="hist${t.id === tx.id ? ' current' : ''}" data-tx="${t.id}">
@@ -186,6 +197,25 @@ export async function renderDetail(sel) {
     ${ftx?.notes ? `<h3 class="section-title">Notes personnelles</h3>
       <button type="button" class="btn btn-secondary" data-act="notes" aria-expanded="false">${icons.eye}Afficher mes notes</button>
       <div class="notes-box" id="notes-box" hidden>${esc(ftx.notes)}</div>` : ''}`;
+}
+
+// Galerie de la transaction affichée : photo principale en grand, vignettes à faire défiler au doigt.
+function galleryHtml(photos, coverId) {
+  if (!photos.length) return '';
+  let ci = photos.findIndex((p) => p.id === coverId);
+  if (ci < 0) ci = 0;
+  const cover = photos[ci];
+  const n = photos.length;
+  const label = (p, i) => `Photo ${i + 1} sur ${n}${p.room ? ' – ' + esc(p.room) : ''}`;
+  return `<div class="gal">
+    <button type="button" class="gal-cover" data-act="photo" data-i="${ci}" aria-label="${label(cover, ci)}, ouvrir en grand">
+      <img class="detail-photo skel" data-photo="${cover.id}" alt="">
+      ${n > 1 ? `<span class="gal-count">${icons.photos}${n} photos</span>` : ''}
+      ${cover.room ? `<span class="gal-room-tag">${esc(cover.room)}</span>` : ''}
+    </button>
+    ${n > 1 ? `<div class="gal-strip" role="list">${photos.map((p, i) => `<button type="button" role="listitem" class="gal-thumb${i === ci ? ' is-cover' : ''}" data-act="photo" data-i="${i}" aria-label="${label(p, i)}">
+      <img class="skel" data-photo="${p.id}" alt="" loading="lazy"><span>${p.room ? esc(p.room) : `Photo ${i + 1}`}</span></button>`).join('')}</div>` : ''}
+  </div>`;
 }
 
 function toggleNotes(btn) {

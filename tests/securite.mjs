@@ -126,6 +126,22 @@ if (process.env.MPM_OTHER_USER) {
     });
     assert.ok(u.status >= 400, `remplacement : statut ${u.status}`);
   });
+  await check('Autre compte : ne peut ni s’approprier ni vider la galerie du propriétaire', async () => {
+    const rpc = (txId, photos) => fetch(`${SB}/rest/v1/rpc/save_reference`, {
+      method: 'POST', headers: { ...other.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_address: { id: 'aaaaaaaa-2222-4222-8222-222222222222', street: 'Rue Essai', postal_code: '6060', localite: 'Gilly', commune: 'Charleroi', commune_ins: '52011', lat: 50.43, lng: 4.48 },
+        p_unit: { id: 'aaaaaaaa-3333-4333-8333-333333333333', property_type: 'maison' },
+        p_tx: { id: txId, kind: 'vente', tx_date: '2025-03-01', price: 1 }, p_photos: photos,
+      }),
+    });
+    const steal = await rpc('aaaaaaaa-4444-4444-8444-444444444444', [{ id: tx.photo_id }]);
+    assert.ok(steal.status >= 400, `rattacher sa photo : statut ${steal.status}`);
+    const wipe = await rpc(tx.id, []);
+    assert.ok(wipe.status >= 400, `vider sa galerie : statut ${wipe.status}`);
+    const still = await (await fetch(`${SB}/rest/v1/photos?id=eq.${tx.photo_id}&select=transaction_id`, { headers: owner.headers })).json();
+    assert.equal(still[0]?.transaction_id, tx.id, 'la photo reste sur la transaction du propriétaire');
+  });
 }
 
 console.log('\nAccès aux fiches et aux photos :');

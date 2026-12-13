@@ -4,7 +4,7 @@
 import { sb, run, selectAll, photoBlob, currentUser, NetworkError, ApiError } from './api.js';
 
 const FORMAT = 'mypinmap-sauvegarde';
-const VERSION = 1;
+const VERSION = 2; // v2 : galerie (photos.transaction_id, position, room). Les sauvegardes v1 restent lisibles.
 const TABLES = ['addresses', 'units', 'photos', 'transactions']; // ordre imposé par les liens entre tables
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
@@ -147,20 +147,30 @@ export async function restoreBackup(file, onProgress = () => {}) {
   await upsert('addresses', clean(m.data.addresses || []));
   onProgress('Unités…');
   await upsert('units', clean(m.data.units || []));
-  const photos = clean(m.data.photos || []);
-  let i = 0, missing = 0;
-  for (const ph of photos) {
-    onProgress(`Photos ${++i}/${photos.length}…`);
-    const bytes = entries.get(`photos/${ph.id}.${EXT[ph.mime] || 'jpg'}`);
-    if (!bytes) { missing++; continue; }
-    await run(() => sb.storage.from('photos').upload(`${user.id}/${ph.id}`, new Blob([bytes], { type: ph.mime }),
+  // Galerie : chaque photo est d'abord enregistrée sans transaction (la transaction n'existe peut-être pas encore),
+  // puis rattachée à sa transaction avec son ordre et sa légende une fois les transactions restaurées.
+  const txs = clean(m.data.transactions || []);
+  const coverOf = new Map(txs.filter((t) => t.photo_id).map((t) => [t.photo_id, t.id]));
+  const photos = clean(m.data.photos || []).map((ph) => ({
+    ...ph, transaction_id: ph.transaction_id ?? coverOf.get(ph.id) ?? null, position: ph.position ?? 0, room: ph.room ?? null,
+  }));
+  const fileOf = (ph) => `photos/${ph.id}.${EXT[ph.mime] || 'jpg'}`;
+  const restored = photos.filter((ph) => entries.has(fileOf(ph)));
+  const missing = photos.length - restored.length;
+  let i = 0;
+  for (const ph of restored) {
+    onProgress(`Photos ${++i}/${restored.length}…`);
+    await run(() => sb.storage.from('photos').upload(`${user.id}/${ph.id}`, new Blob([entries.get(fileOf(ph))], { type: ph.mime }),
       { contentType: ph.mime, upsert: true, cacheControl: '3600' }));
-    await upsert('photos', [ph]);
   }
+  const txIds = new Set(txs.map((t) => t.id));
+  await upsert('photos', restored.map((ph) => ({ ...ph, transaction_id: null })));
   onProgress('Transactions…');
-  const restoredPhotos = new Set(photos.filter((ph) => entries.has(`photos/${ph.id}.${EXT[ph.mime] || 'jpg'}`)).map((ph) => ph.id));
-  await upsert('transactions', clean(m.data.transactions || []).map((t) => (t.photo_id && !restoredPhotos.has(t.photo_id) ? { ...t, photo_id: null } : t)));
-  return { counts: m.counts, created_at: m.created_at, missingPhotos: missing };
+  const ok = new Set(restored.map((ph) => ph.id));
+  await upsert('transactions', txs.map((t) => (t.photo_id && !ok.has(t.photo_id) ? { ...t, photo_id: null } : t)));
+  onProgress('Galeries…');
+  await upsert('photos', restored.filter((ph) => ph.transaction_id && txIds.has(ph.transaction_id)));
+  return { counts: m.counts, created_at: m.created_at, missingPhotos: missing, photos: restored.length };
 }
 
 export { NetworkError };
