@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr-BE"><head><meta charset="utf-8"><title>MyPinMap — galerie (démonstration)</title>
+<link rel="stylesheet" href="/vendor/inter/index.css">
+<style>
+  /* Vidéo verticale 1080 × 1920 : le téléphone occupe presque tout l'écran */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; font-family: 'Inter Variable', Inter, sans-serif; }
+  body { background: radial-gradient(circle at 30% 20%, #1d4550, #0b1f25 75%); color: #fff; position: relative; }
+  #top { position: absolute; left: 0; right: 0; top: 0; height: 112px; display: flex; align-items: center; justify-content: space-between; padding: 0 44px; }
+  .pill { font-size: 27px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 12px 20px; border-radius: 12px; }
+  .sim { background: #fff; color: #14323A; }
+  .demo { background: #F2B84B; color: #14323A; }
+  #phone { position: absolute; left: 158px; top: 118px; width: 764px; height: 1630px; border-radius: 86px; background: #050b0d; padding: 16px;
+    box-shadow: 0 40px 80px rgba(0,0,0,.55), inset 0 0 0 3px #2b3a3e; }
+  #screen { width: 732px; height: 1598px; border-radius: 70px; overflow: hidden; position: relative; background: #fff; }
+  #statusbar { height: 36px; background: #fff; font-size: 19px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; padding: 0 56px; color: #111; }
+  #app { border: 0; width: 390px; height: 832px; transform: scale(1.877); transform-origin: 0 0; display: block; background: #F6F4EF; }
+  #cap { position: absolute; left: 40px; right: 40px; top: 1764px; height: 136px; display: flex; align-items: center; gap: 22px; }
+  .num { flex: none; width: 64px; height: 64px; border-radius: 50%; background: #F2B84B; color: #14323A; font-weight: 800; font-size: 32px; display: grid; place-items: center; }
+  #cap-text { font-size: 36px; font-weight: 750; line-height: 1.18; }
+  #cap-text small { display: block; font-size: 26px; font-weight: 500; color: #cfdcde; margin-top: 6px; }
+  /* doigt */
+  #finger { position: absolute; left: 540px; top: 900px; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: rgba(242,184,75,.5);
+    border: 3px solid rgba(255,255,255,.95); box-shadow: 0 3px 12px rgba(0,0,0,.35); z-index: 40; pointer-events: none; opacity: 0;
+    transition: left .6s cubic-bezier(.4,.1,.2,1), top .6s cubic-bezier(.4,.1,.2,1), opacity .3s; }
+  #finger.fast { transition: left .45s ease-in-out, top .45s ease-in-out, opacity .3s; }
+  .ripple { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; border: 5px solid #F2B84B; z-index: 39; pointer-events: none; animation: rip .6s ease-out forwards; }
+  @keyframes rip { to { transform: scale(3.2); opacity: 0; } }
+  /* cartons */
+  #card { position: absolute; inset: 0; background: #14323A; display: grid; place-items: center; text-align: center; opacity: 0; pointer-events: none; transition: opacity .6s; z-index: 50; padding: 60px; }
+  #card.on { opacity: 1; }
+  #card img.logo { width: 150px; height: 150px; }
+  #card h1 { font-size: 76px; margin: 26px 0 10px; font-weight: 800; }
+  #card .tag { font-size: 36px; color: #F2B84B; font-weight: 700; }
+  #card p { font-size: 33px; color: #dfe9eb; margin: 40px auto 0; line-height: 1.45; }
+  #card .cmp { display: grid; gap: 34px; margin-top: 40px; }
+  #card .cmp figure { margin: 0; }
+  #card .cmp img { width: 900px; border-radius: 24px; display: block; }
+  #card .cmp figcaption { font-size: 30px; margin-top: 12px; text-align: left; color: #dfe9eb; }
+  #card .cmp figcaption b { color: #fff; }
+</style></head>
+<body>
+  <div id="top"><span class="pill sim">📱 iPhone simulé</span><span class="pill demo">Démo – données fictives</span></div>
+  <div id="phone"><div id="screen"><div id="statusbar"><span>9:41</span><span>●●● 5G ▮</span></div><iframe id="app" name="app" src="about:blank"></iframe></div></div>
+  <div id="cap"><span class="num" id="cap-num">1</span><span id="cap-text"></span></div>
+  <div id="finger"></div>
+  <div id="card"></div>
+<script>
+  const $ = (s) => document.querySelector(s);
+  window.caption = (n, html) => { $('#cap-num').textContent = n; $('#cap-text').innerHTML = html; };
+  window.card = (html) => { const c = $('#card'); if (html) { c.innerHTML = html; c.classList.add('on'); } else c.classList.remove('on'); };
+  window.fingerTo = (x, y, fast) => { const c = $('#finger'); c.classList.toggle('fast', !!fast); c.style.opacity = 1; c.style.left = x + 'px'; c.style.top = y + 'px'; };
+  window.fingerHide = () => { $('#finger').style.opacity = 0; };
+  window.ripple = (x, y) => { const r = document.createElement('div'); r.className = 'ripple'; r.style.left = x + 'px'; r.style.top = y + 'px'; document.body.append(r); setTimeout(() => r.remove(), 700); };
+</script>
+</body></html>

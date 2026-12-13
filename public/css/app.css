@@ -463,7 +463,7 @@ a.btn { text-decoration: none; }
 .gal-cover .detail-photo { margin: 0; }
 .gal-count, .gal-room-tag { position: absolute; bottom: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
   background: rgba(20, 50, 58, .82); color: #fff; font: 600 14px/1 var(--font); }
-.gal-count { right: 10px; }
+.gal-count { right: 10px; top: 10px; bottom: auto; }
 .gal-count svg { width: 18px; height: 18px; }
 .gal-room-tag { left: 10px; }
 .gal-strip { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 10px 0 4px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
