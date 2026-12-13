@@ -125,11 +125,61 @@ un clic sur *Restore* dans le tableau de bord le relance, sans perte de données
    * `SUPABASE_PUBLISHABLE_KEY` = la clé publique ;
    * facultatif : `APP_NAME`, `BASEMAP=spw`.
 4. Déployez, puis ouvrez l’adresse `https://….netlify.app` sur l’ordinateur et sur l’iPhone.
-   Dans Safari, choisissez *Partager › Sur l’écran d’accueil* pour une icône d’application.
+   Installez l’icône MyPinMap comme expliqué en *c.* ci-dessous.
 
 Le site applique des en-têtes de sécurité :
 * il ne peut joindre que Supabase, ICAR et les fonds de carte ;
 * il n’est ni indexé, ni intégrable dans une autre page.
+
+### c. MyPinMap comme application (icône, fenêtre propre)
+
+MyPinMap est une application web installable (PWA). Elle a :
+* le nom et l’icône MyPinMap ;
+* sa propre fenêtre, sans barre d’adresse ;
+* le même compte, donc les mêmes biens et photos sur chaque appareil.
+
+L’installation se fait depuis l’adresse **https://** du site en ligne. Rien à télécharger dans un magasin d’applications.
+**Réglages › Application sur cet appareil** rappelle la marche à suivre adaptée à l’appareil.
+
+**iPhone (Safari)**
+1. Ouvrez l’adresse du site dans **Safari** et connectez-vous.
+2. Touchez **Partager** : le carré avec une flèche vers le haut. Sur iOS 26, il se trouve dans le menu **⋯** à droite de la barre d’adresse.
+3. Touchez **Sur l’écran d’accueil**, au besoin après *Afficher plus*.
+4. Laissez **Ouvrir comme app web** activé, si l’option apparaît, et le nom « MyPinMap ». Touchez **Ajouter**.
+5. Ouvrez MyPinMap depuis sa nouvelle icône et **connectez-vous une fois** : l’application garde sa propre session, distincte de Safari.
+
+**Windows** (Edge ou Chrome)
+1. Ouvrez l’adresse du site et connectez-vous.
+2. Installez l’application, au choix :
+   * cliquez sur l’icône d’installation, à droite de la barre d’adresse ;
+   * Edge : menu **… › Applications › Installer ce site en tant qu’application** ;
+   * Chrome : menu **⋮ › Caster, enregistrer et partager › Installer la page en tant qu’application**.
+   
+   Dans Réglages, le bouton **Installer MyPinMap sur cet ordinateur** fait la même chose.
+3. MyPinMap s’ouvre dans sa fenêtre. Clic droit sur son icône dans la barre des tâches › **Épingler à la barre des tâches**.
+   Elle figure aussi dans le menu Démarrer.
+
+**Mac**
+* **Safari** (macOS 14 Sonoma ou plus récent) : menu **Fichier › Ajouter au Dock…**, puis **Ajouter**.
+* **Chrome** ou **Edge** : même méthode que sous Windows. L’application se range dans *Applications*.
+  Gardez-la dans le Dock : clic droit › **Options › Garder dans le Dock**.
+
+Firefox ne sait pas encore installer ce type d’application sur ordinateur : utilisez Edge, Chrome ou Safari.
+
+**Sans connexion** (par exemple en rendez-vous sans réseau). Le mode hors ligne complet n’est pas prévu à ce stade.
+* L’application s’ouvre quand même depuis son icône : son interface est gardée sur l’appareil.
+  Elle n’affiche pas d’écran de connexion, même si la session doit être renouvelée.
+* Un bandeau « Hors connexion » s’affiche :
+  * si la coupure survient pendant l’utilisation, les biens déjà affichés restent consultables : liste, repères, prix et photos déjà vues ;
+  * si l’application est ouverte sans réseau, la liste indique « Hors connexion » : les biens et photos sont chez Supabase, pas sur l’appareil.
+* Ce qui attend le réseau :
+  * l’historique d’un lot et les photos pas encore ouvertes ;
+  * les nouvelles zones de carte ;
+  * la recherche d’adresse ;
+  * tout enregistrement. Une saisie en cours est conservée et « Réessayer » l’enregistre sans doublon.
+* Au retour du réseau, tout se recharge automatiquement.
+
+Les mises à jour du site s’appliquent d’elles-mêmes à l’ouverture suivante de l’application.
 
 ---
 
@@ -200,6 +250,7 @@ Prérequis : Playwright (`npm i -D playwright && npx playwright install chromium
 ```bash
 MPM_URL=https://….netlify.app MPM_USER=e-mail MPM_PASSWORD=… npm run test:e2e      # 4 parcours + sauvegarde/restauration
 MPM_URL=https://….netlify.app MPM_USER=e-mail MPM_PASSWORD=… npm run test:securite # accès déconnecté / liens directs
+MPM_URL=https://….netlify.app MPM_USER=e-mail MPM_PASSWORD=… npm run test:application # installation, sans réseau
 ```
 
 | Contrôle | Résultat (Chromium, ordinateur 1440 px + iPhone 13 émulé, Supabase local) |
@@ -211,6 +262,8 @@ MPM_URL=https://….netlify.app MPM_USER=e-mail MPM_PASSWORD=… npm run test:se
 | Sauvegarde .zip → suppression définitive → restauration | ✔ Les trois photos sont effacées puis reviennent avec leur ordre, leurs pièces et la photo principale. Prix, date et notes reviennent aussi, sans doublon. Une sauvegarde d’avant la galerie se restaure aussi. |
 | Fiche existante avant la mise à jour « galerie » | ✔ Sa photo est rattachée à sa transaction et reste affichée en photo principale. |
 | Visiteur déconnecté : tables, fiche par identifiant, enregistrement, photo par lien public ou direct, liste des photos | ✔ Tout est refusé. |
+| Application installable (Chrome / Edge : aucune erreur d’installation ; manifeste, icônes iPhone et ordinateur, fenêtre propre) | ✔ |
+| Sans réseau : coupure pendant l’utilisation, ouverture depuis l’icône (même avec une session à renouveler), retour du réseau | ✔ La fiche déjà listée s’ouvre ; à la relance, message « Hors connexion » immédiat, sans écran de connexion ; rechargement automatique au retour du réseau. |
 | Inscription publique, second compte | ✔ Les deux sont refusés. |
 | Autre compte (essai) : lecture, modification, suppression, photo, galerie | ✔ Rien n’est visible ni modifiable : il ne peut ni rattacher une photo du propriétaire à sa fiche, ni vider une galerie du propriétaire. |
 

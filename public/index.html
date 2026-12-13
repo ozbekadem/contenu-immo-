@@ -96,6 +96,10 @@
 
       <div class="map-wrap">
         <div id="map" class="map" role="application" aria-label="Carte des références"></div>
+        <div class="offline-banner" id="offline-banner" role="status" hidden>
+          <span><b>Hors connexion</b><small id="offline-text"></small></span>
+          <button type="button" class="btn btn-secondary" id="offline-retry">Réessayer</button>
+        </div>
         <div class="map-tools">
           <button class="icon-btn map-tool" id="locate-btn" type="button" aria-label="Me localiser" title="Me localiser">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>

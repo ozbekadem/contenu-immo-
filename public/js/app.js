@@ -1,4 +1,5 @@
 import { api, setUnauthorizedHandler, NetworkError } from './api.js';
+import './install.js'; // capte la proposition d'installation dès le chargement
 import { store, computeResults, groupByAddress, RADII } from './store.js';
 import { $, $$, toast, isDesktop } from './ui.js';
 import * as mapMod from './map.js';
@@ -14,6 +15,10 @@ let viewBeforeSheet = null; // position de la carte avant ouverture d'une fiche
 
 // ---------------- Connexion ----------------
 async function boot() {
+  // Sans réseau, une session enregistrée sur l'appareil suffit pour ouvrir l'application (les biens
+  // s'afficheront au retour de la connexion) : ni écran de connexion trompeur, ni attente du
+  // renouvellement de la session, qui se fera tout seul au retour du réseau.
+  if (!navigator.onLine && localStorage.getItem('mpm-auth')) return startApp();
   let s;
   try { s = await api('/session'); } catch { s = { authenticated: false }; }
   if (!s.authenticated) return showLogin(s);
@@ -63,7 +68,9 @@ async function startApp() {
   mapMod.initMap($('#map'), { onSelect: onMarker });
   store.mapCenter = () => mapMod.getMap().getCenter();
   window.__mpmMap = () => mapMod.getMap(); // utilisé par les tests automatiques
-  await Promise.all([loadGazetteer(), reload()]);
+  await loadGazetteer();
+  try { await reload(); } catch (e) { if (!(e instanceof NetworkError)) throw e; store.addresses = []; store.stats = null; store.notLoaded = true; }
+  initOffline();
 
   initSearch({ onSelect: onSearchPick, onClear: clearSearch });
   initFilters(() => toggleFilters(false));
@@ -128,10 +135,15 @@ async function reload() {
     const r = await api('/references');
     store.addresses = r.addresses;
     store.stats = r.stats;
+    store.notLoaded = false;
   } catch (e) {
-    if (e instanceof NetworkError) toast('Connexion au serveur impossible. Réessayez dans un instant.', { type: 'err', action: 'Réessayer', onAction: reload, duration: 10000 });
+    if (e instanceof NetworkError) {
+      if (!navigator.onLine || !store.addresses?.length) setOffline(true);
+      else toast('Connexion au serveur impossible. Réessayez dans un instant.', { type: 'err', action: 'Réessayer', onAction: reload, duration: 10000 });
+    }
     throw e;
   }
+  setOffline(false);
   if (store.config) refresh({ keepScroll: true });
 }
 
@@ -349,7 +361,27 @@ function locate() {
   );
 }
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+// ---------------- Hors connexion ----------------
+// Pas de mode hors ligne complet : l'interface s'ouvre depuis l'icône, les biens et photos restent chez Supabase.
+let offline = false;
+function setOffline(on) {
+  offline = on;
+  const b = $('#offline-banner');
+  if (!b) return;
+  b.hidden = !on;
+  $('#offline-text').textContent = store.addresses?.length
+    ? 'Les biens déjà affichés restent consultables ; les nouvelles fiches, photos et enregistrements attendront le réseau.'
+    : 'Vos biens et photos s’afficheront dès le retour du réseau.';
+}
+function initOffline() {
+  $('#offline-retry').onclick = () => reload().catch(() => {});
+  window.addEventListener('offline', () => setOffline(true));
+  window.addEventListener('online', () => { if (offline) reload().catch(() => {}); });
+  if (!navigator.onLine) setOffline(true);
+}
+
+// Installation comme application : le service worker exige HTTPS (ou localhost pour les essais)
+if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 

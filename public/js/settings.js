@@ -5,6 +5,7 @@ import { store } from './store.js';
 import { euro, date, esc } from './format.js';
 import { $, toast, icons } from './ui.js';
 import { setBasemap, getBasemap } from './map.js';
+import { installHtml, promptInstall } from './install.js';
 
 let handlers;
 export function initSettings(h) { handlers = h; }
@@ -47,6 +48,10 @@ export async function openSettings() {
         <span class="arch-actions"><button type="button" class="btn btn-secondary" data-restore="${a.id}">Restaurer</button>
         <button type="button" class="btn btn-ghost btn-danger-text" data-delete="${a.id}">Supprimer définitivement</button></span></div>`).join('') : '<p class="field-hint" style="margin:0">Aucune référence archivée.</p>'}
     </section>
+    <section class="card"><h3>Application sur cet appareil</h3>
+      <p class="field-hint" style="margin:0 0 4px">Une icône MyPinMap pour l’ouvrir dans sa propre fenêtre, sans retaper l’adresse. Mêmes biens et photos sur tous vos appareils.</p>
+      <div id="install-zone">${installHtml()}</div>
+    </section>
     <section class="card"><h3>Session</h3>
       <form id="pw-form" class="pw-change">
         <label class="field"><span class="field-label">Nouveau mot de passe <span class="opt">(10 caractères minimum)</span></span>
@@ -71,6 +76,7 @@ export async function openSettings() {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.act === 'close') close();
+    else if (b.dataset.act === 'install') { if (await promptInstall()) toast('MyPinMap est installé', { type: 'ok' }); $('#install-zone').innerHTML = installHtml(); }
     else if (b.dataset.base) { setBasemap(b.dataset.base); openSettings(); }
     else if (b.dataset.restore) {
       if (!await guard(() => api(`/transactions/${b.dataset.restore}/restore`, { method: 'POST' }))) return;

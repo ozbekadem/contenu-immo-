@@ -40,6 +40,8 @@ const NET_RE = /failed to fetch|load failed|networkerror|network request failed|
 
 // Exécute une requête Supabase et convertit les erreurs en messages clairs
 async function run(fn) {
+  // Appareil hors ligne : réponse immédiate plutôt que plusieurs secondes de nouvelles tentatives
+  if (navigator.onLine === false) throw new NetworkError('Connexion impossible avec le serveur.');
   const before = netFailures;
   let r;
   try { r = await fn(); } catch (e) {

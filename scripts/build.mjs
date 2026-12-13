@@ -61,11 +61,15 @@ fs.writeFileSync(path.join(dist, 'js/config.js'),
 
 const buildId = Date.now().toString(36);
 const sw = path.join(dist, 'sw.js');
-fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace('{{BUILD_ID}}', buildId));
+// Interface mise en cache à l'installation : tout le site sauf les photos de démonstration vidéo
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+const shell = ['/', ...walk(dist).map((f) => '/' + path.relative(dist, f).split(path.sep).join('/'))
+  .filter((u) => /^\/(js|css|vendor|icons|data)\//.test(u) && !/\.map$/.test(u)), '/manifest.webmanifest'];
+fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace('{{BUILD_ID}}', buildId).replace('{{SHELL}}', JSON.stringify(shell)));
 
 fs.writeFileSync(path.join(dist, 'manifest.webmanifest'), JSON.stringify({
-  name: APP.appName, short_name: APP.appName, description: APP.tagline, lang: 'fr-BE',
-  start_url: '/', display: 'standalone', background_color: '#F6F4EF', theme_color: '#14323A',
+  id: '/', name: APP.appName, short_name: APP.appName, description: APP.tagline, lang: 'fr-BE', dir: 'ltr',
+  start_url: '/', scope: '/', display: 'standalone', display_override: ['standalone', 'minimal-ui'], background_color: '#F6F4EF', theme_color: '#14323A',
   icons: [
     { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
     { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },

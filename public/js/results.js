@@ -145,6 +145,12 @@ export function renderList(results, handlers) {
   const s = store.state.search;
   const kind = store.state.kind;
   const n = results.length;
+  if (store.notLoaded) { // ouverte sans réseau : rien n'est chargé, ne pas annoncer « aucune référence »
+    $('#results-count').textContent = 'Hors connexion';
+    $('#results-sort').textContent = '';
+    $('#results-list').innerHTML = '<div class="empty"><strong>Vos biens et photos s’afficheront dès le retour du réseau.</strong></div>';
+    return;
+  }
   $('#results-count').textContent = n ? `${kindWord(kind, n)}${s?.mode === 'radius' ? ` à moins de ${radiusLabel(s.radius)}` : ''}` : noneWord(kind).replace(' enregistrée', '');
   $('#results-sort').textContent = n > 1 ? (s?.mode === 'radius' ? 'Du plus proche au plus éloigné' : 'Des plus récentes aux plus anciennes') : '';
   const list = $('#results-list');
