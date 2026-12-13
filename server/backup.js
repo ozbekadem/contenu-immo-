@@ -30,6 +30,21 @@ export function pruneBackups(dir = paths.backups, prefix = 'auto', keep = config
   for (const f of files.slice(0, Math.max(0, files.length - keep))) fs.rmSync(path.join(dir, f));
 }
 
+// Copie de la sauvegarde hors de la machine : BACKUP_COPY_DIR peut pointer vers un dossier
+// synchronisé (OneDrive, Google Drive, iCloud…), un disque externe ou un partage réseau.
+export function copyOffMachine(file) {
+  const dir = process.env.BACKUP_COPY_DIR;
+  if (!dir) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(file, path.join(dir, path.basename(file)));
+    pruneBackups(dir, 'auto');
+    console.log('Copie de la sauvegarde vers', dir);
+  } catch (e) {
+    console.error('Copie de la sauvegarde impossible vers', dir, ':', e.message);
+  }
+}
+
 // Sauvegarde automatique quotidienne (au démarrage puis toutes les 24 h)
 export function scheduleAutoBackup() {
   const run = async () => {
@@ -40,6 +55,7 @@ export function scheduleAutoBackup() {
         const f = await createBackup(paths.backups, 'auto');
         pruneBackups();
         console.log('Sauvegarde automatique :', f);
+        copyOffMachine(f);
       }
     } catch (e) { console.error('Sauvegarde automatique échouée :', e.message); }
   };

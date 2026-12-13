@@ -103,7 +103,12 @@ Avec Docker : `docker compose run --rm app npm run restore -- /data/backups/<fic
 
 ---
 
-## 4. Mise en ligne (accès depuis smartphone partout) — **décision à prendre, rien n’a été engagé**
+## 4. Mise en ligne (accès depuis smartphone partout)
+
+> **Choix retenu : C — machine chez vous + Tailscale (gratuit, rien d’exposé sur Internet).**
+> Guide pas à pas : [`docs/HEBERGEMENT-MAISON.md`](docs/HEBERGEMENT-MAISON.md)
+> (démarrage automatique Windows / Mac / Linux, accès HTTPS depuis le smartphone, copie des sauvegardes hors de la machine).
+> Les autres options restent possibles plus tard.
 
 L’application doit tourner sur une machine allumée en permanence, avec HTTPS. Options, de la plus simple à maintenir à la moins chère :
 
@@ -111,9 +116,9 @@ L’application doit tourner sur une machine allumée en permanence, avec HTTPS.
 |---|---|---|
 | **A. Petit serveur loué (VPS)** en Europe, ex. Hetzner, OVHcloud, Scaleway | ~4 à 7 €/mois (+ ~10 €/an si vous voulez un nom de domaine) | Installer Docker, copier le projet, `docker compose up -d --build`, `docker compose exec app npm run setup`. HTTPS automatique par Caddy (fichier `Caddyfile`). |
 | **B. Plateforme d’hébergement** avec disque persistant (ex. Fly.io, Render) | ~3 à 10 €/mois selon la plateforme (disque persistant souvent payant) | Déployer le `Dockerfile`, monter un volume sur `/data`. |
-| **C. Chez vous** (mini-PC, NAS ou Raspberry Pi) + tunnel HTTPS gratuit (ex. Cloudflare Tunnel) | 0 €/mois (matériel ~60–120 € si vous n’en avez pas) | Machine allumée en permanence ; sauvegardes hors de la maison indispensables. |
+| **C. Chez vous** (PC, Mac, mini-PC ou Raspberry Pi) + Tailscale | 0 €/mois | Machine allumée en permanence ; sauvegardes copiées hors de la machine (`BACKUP_COPY_DIR`). Voir `docs/HEBERGEMENT-MAISON.md`. |
 
-Recommandation : **A** (fiable, peu coûteux, sauvegardes du fournisseur en option ~1 €/mois en plus de celles de l’application).
+
 
 Variables utiles en production : `COOKIE_SECURE=1`, `APP_NAME`, `BASEMAP=osm|spw` (voir `.env.example`).
 
