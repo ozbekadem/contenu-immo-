@@ -1,13 +1,14 @@
 // Vérification automatique des 4 parcours demandés (navigateur Chromium via Playwright).
-// Prérequis : serveur démarré avec les données de démonstration chargées.
-//   MPM_URL=http://localhost:3000 MPM_USER=… MPM_PASSWORD=… npm run test:e2e
+// Fonctionne sur la version hébergée (Netlify + Supabase) comme sur le site construit en local.
+// Les données de démonstration fictives sont chargées automatiquement si le compte est vide.
+//   MPM_URL=https://….netlify.app MPM_USER=e-mail MPM_PASSWORD=… npm run test:e2e
 // Captures d'écran : tests/screenshots/
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium, devices } = createRequire(import.meta.url)('playwright'); // npm i -D playwright si absent
-const BASE = process.env.MPM_URL || 'http://localhost:3000';
+const BASE = process.env.MPM_URL || 'http://localhost:8080';
 const USER = process.env.MPM_USER, PASS = process.env.MPM_PASSWORD;
 if (!USER || !PASS) { console.error('Définissez MPM_USER et MPM_PASSWORD.'); process.exit(1); }
 const SHOTS = new URL('./screenshots/', import.meta.url).pathname;
@@ -27,11 +28,48 @@ async function device(kind) {
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log(`  [${kind}] erreur JS :`, e.message));
   await page.goto(BASE);
-  await page.fill('input[name=username]', USER);
+  await page.fill('input[name=email]', USER);
   await page.fill('input[name=password]', PASS);
   await page.click('#login-form button[type=submit]');
-  await page.waitForSelector('#results-list .ref, #results-list .empty', { timeout: 15000, state: 'attached' });
+  await page.waitForSelector('#results-list .ref, #results-list .empty', { timeout: 20000, state: 'attached' });
   return { ctx, page };
+}
+
+// Requête directe à Supabase avec la session de la page (contrôles du nombre de lignes)
+const rest = (page, query) => page.evaluate(async (q) => {
+  const { default: cfg } = await import('/js/config.js');
+  const s = JSON.parse(localStorage.getItem('mpm-auth'));
+  const r = await fetch(`${cfg.supabaseUrl}/rest/v1/${q}`, { headers: { apikey: cfg.supabaseKey, Authorization: `Bearer ${s.access_token}` } });
+  return r.json();
+}, query);
+
+// Charge les données de démonstration fictives si le compte n'en a pas encore
+async function ensureDemo() {
+  const { ctx, page } = await device('desktop');
+  // Retire les fiches laissées par un passage précédent de ce test (repérées par leur note)
+  const old = await rest(page, `transactions?select=id&notes=eq.${encodeURIComponent('Note de test : acheteur investisseur.')}`);
+  for (const t of old) await page.evaluate(async (id) => (await import('/js/api.js')).api(`/transactions/${id}/delete`, { method: 'POST' }), t.id);
+  const demo = await rest(page, 'transactions?select=id&is_demo=eq.true');
+  if (!demo.length) {
+    await page.click('#settings-btn');
+    await page.click('[data-act=demo-load]');
+    await page.waitForSelector('.toast.ok:has-text("fictives ajoutées")', { timeout: 60000 });
+  }
+  await ctx.close();
+}
+await ensureDemo();
+
+// Petite photo JPEG fictive (dégradé) générée par le navigateur
+async function makeJpeg(page) {
+  const b64 = await page.evaluate(() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 640, height: 420 });
+    const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 640, 420); gr.addColorStop(0, '#14323A'); gr.addColorStop(1, '#F2B84B');
+    g.fillStyle = gr; g.fillRect(0, 0, 640, 420);
+    g.fillStyle = '#fff'; g.font = 'bold 40px sans-serif'; g.fillText('Photo fictive de test', 120, 220);
+    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+  });
+  return { name: 'photo-test.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(b64, 'base64') };
 }
 const openList = async (page) => {
   if ((await page.getAttribute('#results', 'data-state')) === 'peek') await page.click('#results-head');
@@ -62,9 +100,11 @@ await step('Parcours 1 — encoder une vente sur ordinateur, la retrouver sur sm
   assert.equal(await page.inputValue('[data-path="tx.tx_date"]'), dateTxt, 'saisie de date jj/mm/aaaa');
   await page.fill('[data-path="tx.price"]', String(price));
   await page.fill('[data-path="tx.notes"]', 'Note de test : acheteur investisseur.');
+  await page.setInputFiles('#photo-input', await makeJpeg(page));
+  await page.waitForSelector('#photo-zone .photo-preview');
   // Coupure réseau simulée au premier enregistrement → la saisie est conservée, pas de doublon
   let blocked = false;
-  await page.route('**/api/save', (route) => { if (!blocked) { blocked = true; return route.abort('internetdisconnected'); } return route.continue(); });
+  await page.route('**/rest/v1/rpc/save_reference', (route) => { if (!blocked) { blocked = true; return route.abort('internetdisconnected'); } return route.continue(); });
   await shot(page, '1a-encodage-ordinateur');
   await page.click('#save-btn');
   await page.waitForSelector('#save-status.err', { timeout: 15000 });
@@ -76,9 +116,10 @@ await step('Parcours 1 — encoder une vente sur ordinateur, la retrouver sur sm
   await page.waitForSelector('#sheet:not([hidden]) .detail-price');
   assert.equal((await page.textContent('#sheet .detail-price')).trim(), priceTxt);
   await shot(page, '1c-fiche-ordinateur');
-  const refs = await page.evaluate(async () => (await (await fetch('/api/references')).json()).addresses);
-  const count = refs.flatMap((a) => a.units).flatMap((u) => u.transactions).filter((t) => t.price === price).length;
-  assert.equal(count, 1, 'une seule transaction malgré la nouvelle tentative');
+  await page.waitForFunction(() => document.querySelector('#sheet .detail-photo')?.naturalWidth > 0, null, { timeout: 15000 });
+  const count = (await rest(page, `transactions?select=id,photo_id&price=eq.${price}`));
+  assert.equal(count.length, 1, 'une seule transaction malgré la nouvelle tentative');
+  assert.ok(count[0].photo_id, 'photo liée à la transaction');
   await ctx.close();
 
   // Autre appareil (smartphone) : nouvelle session, mêmes données
@@ -90,6 +131,8 @@ await step('Parcours 1 — encoder une vente sur ordinateur, la retrouver sur sm
   assert.equal((await m.page.textContent('#sheet .detail-price')).trim(), priceTxt);
   assert.match(await m.page.textContent('#sheet-body'), new RegExp(`Vendu le ${dateTxt}`));
   assert.ok(await m.page.isHidden('#notes-box'), 'notes masquées par défaut');
+  await m.page.waitForFunction(() => document.querySelector('#sheet .detail-photo')?.naturalWidth > 0, null, { timeout: 15000 });
+  assert.ok(!(await m.page.getAttribute('#sheet .detail-photo', 'src')).startsWith('http'), 'photo affichée sans lien public');
   await shot(m.page, '1d-fiche-smartphone');
   await m.ctx.close();
 });
@@ -204,6 +247,53 @@ await step('Parcours 4 — fermer une fiche sur smartphone sans perdre carte, fi
   const after = await snap();
   await shot(page, '4c-apres-fermeture');
   assert.deepEqual(after, before);
+  await ctx.close();
+});
+
+// ------------------------------------------------------------------
+await step('Contrôle — sauvegarde, suppression puis restauration d’une fiche avec sa photo', async () => {
+  const { ctx, page } = await device('desktop');
+  const [tx] = await rest(page, `transactions?select=id,photo_id&price=eq.${price}`);
+  assert.ok(tx?.photo_id, 'fiche du parcours 1 avec photo');
+  // 1. Sauvegarde téléchargée (hors de l'application)
+  await page.click('#settings-btn');
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('[data-act=backup]')]);
+  const zipPath = SHOTS + 'sauvegarde-test.zip';
+  await dl.saveAs(zipPath);
+  assert.match(dl.suggestedFilename(), /^mypinmap-sauvegarde-\d{4}-\d{2}-\d{2}\.zip$/);
+  // 2. Archivage puis suppression définitive : la fiche et la photo disparaissent
+  await page.evaluate(async (id) => (await import('/js/api.js')).api(`/transactions/${id}/archive`, { method: 'POST' }), tx.id);
+  await page.click('[data-act=close]');
+  await page.click('#settings-btn');
+  page.once('dialog', (d) => d.accept());
+  await page.click(`[data-delete="${tx.id}"]`);
+  await page.waitForSelector('.toast.ok:has-text("supprimée définitivement")');
+  assert.equal((await rest(page, `transactions?select=id&id=eq.${tx.id}`)).length, 0, 'fiche supprimée');
+  assert.equal((await rest(page, `photos?select=id&id=eq.${tx.photo_id}`)).length, 0, 'photo supprimée');
+  const status = await page.evaluate(async (id) => {
+    const { default: cfg } = await import('/js/config.js');
+    const s = JSON.parse(localStorage.getItem('mpm-auth'));
+    const r = await fetch(`${cfg.supabaseUrl}/storage/v1/object/authenticated/photos/${s.user.id}/${id}`,
+      { cache: 'no-store', headers: { apikey: cfg.supabaseKey, Authorization: `Bearer ${s.access_token}` } });
+    return r.status;
+  }, tx.photo_id);
+  assert.ok(status >= 400, `fichier photo effacé de l’espace privé (statut ${status})`);
+  // 3. Restauration depuis le fichier
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('[data-act=restore-pick]')]);
+  await chooser.setFiles(zipPath);
+  await page.waitForSelector('.toast.ok:has-text("Restauration terminée")', { timeout: 60000 });
+  await page.click('[data-act=close]');
+  // 4. La fiche revient avec sa photo, son prix, sa date et ses notes
+  await page.fill('#search-input', 'Nutons');
+  await page.waitForSelector('#suggestions .sugg');
+  await page.click('#suggestions .sugg:has-text("Rue des Nutons 22")');
+  await page.waitForSelector('#sheet:not([hidden]) .detail-price');
+  assert.equal((await page.textContent('#sheet .detail-price')).trim(), priceTxt);
+  assert.match(await page.textContent('#sheet-body'), new RegExp(`Vendu le ${dateTxt}`));
+  await page.waitForFunction(() => document.querySelector('#sheet .detail-photo')?.naturalWidth > 0, null, { timeout: 15000 });
+  await page.waitForSelector('[data-act=notes]');
+  assert.equal((await rest(page, `transactions?select=id&price=eq.${price}`)).length, 1, 'pas de doublon après restauration');
+  await shot(page, '5-fiche-restauree');
   await ctx.close();
 });
 

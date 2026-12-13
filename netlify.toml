@@ -1,0 +1,7 @@
+# Netlify : site statique construit par scripts/build.mjs (aucun serveur, aucune fonction).
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"

@@ -1,5 +1,5 @@
 // Fiche du bien : feuille montante (smartphone) ou panneau latéral (ordinateur).
-import { api } from './api.js';
+import { api, hydratePhotos } from './api.js';
 import { store } from './store.js';
 import { euro, date, distance, m2, esc, number } from './format.js';
 import { $, badge, icons } from './ui.js';
@@ -139,7 +139,7 @@ export async function renderDetail(sel) {
       <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
     </div>
     ${factsHtml(u, tx)}
-    ${tx.photo_id ? `<img class="detail-photo skel" src="/api/photos/${tx.photo_id}" alt="Photo du bien" loading="lazy" onload="this.classList.remove('skel')">` : ''}
+    ${tx.photo_id ? `<img class="detail-photo skel" data-photo="${tx.photo_id}" alt="Photo du bien">` : ''}
     <div id="detail-extra">
       <h3 class="section-title">Historique de ce lot</h3>
       <div class="history"><div class="skel skel-line" style="height:52px"></div></div>
@@ -152,6 +152,7 @@ export async function renderDetail(sel) {
       <button type="button" class="btn btn-ghost" data-act="add-unit">Autre lot à cette adresse</button>
       <button type="button" class="btn btn-danger" data-act="archive">Archiver</button>
     </div>`;
+  hydratePhotos(body);
   if (!sel.keepScroll) body.scrollTop = 0;
   body.onclick = (e) => {
     const b = e.target.closest('[data-act], .ref, .hist');

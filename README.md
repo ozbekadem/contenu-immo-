@@ -4,7 +4,7 @@ Application web privée pour retrouver, en rendez-vous, les biens que **vous** a
 une carte, une recherche par commune/localité ou autour de l’adresse d’un client, et la fiche de chaque référence
 (prix réellement obtenu ou loyer hors charges, date, caractéristiques).
 
-> Le nom « MyPinMap » est provisoire. Il est centralisé dans `server/config.js` (ou la variable `APP_NAME`) :
+> Le nom « MyPinMap » est provisoire. Il est centralisé dans la variable `APP_NAME` (Netlify) et `scripts/build.mjs` :
 > le changer ne touche ni aux fiches ni aux données.
 
 ---
@@ -15,12 +15,12 @@ une carte, une recherche par commune/localité ou autour de l’adresse d’un c
 
 | Écran | Smartphone | Ordinateur |
 |---|---|---|
-| **Connexion** | Identifiant + mot de passe, aucune inscription | idem |
+| **Connexion** | E-mail + mot de passe d’un **compte unique**, aucune inscription | idem |
 | **Accueil = carte** | Carte plein écran, barre de recherche, filtres *Tous / Ventes / Locations*, bouton « Ajouter un bien », liste repliable en bas | Liste à gauche, carte au centre |
 | **Fiche du bien** | Feuille qui monte du bas (la carte reste visible au-dessus), précédent / suivant | Panneau à droite (ou au-dessus de la liste si l’écran est plus étroit) |
 | **Choix de l’unité** | Quand plusieurs lots partagent une adresse, le repère commun propose la liste des lots | idem |
 | **Encodage** | Plein écran, 5 étapes : adresse (localisée + repère déplaçable) → lot/unité → caractéristiques → transaction → photo et notes | Fenêtre centrale |
-| **Réglages** | Sauvegarde téléchargeable, archives (restaurer), fond de carte, retrait des données de démo, déconnexion | idem |
+| **Réglages** | Sauvegarde .zip (fiches + photos) et restauration, archives (restaurer / supprimer définitivement), fond de carte, données de démo, déconnexion | idem |
 
 ### Adresses, unités et transactions
 
@@ -38,150 +38,187 @@ ADRESSE  (un repère sur la carte : rue, n°, code postal, localité, commune, p
 
 ### Choix techniques (simples à maintenir seul)
 
-* **Un seul programme Node.js** (Express) qui sert l’interface et l’API, et **une base SQLite** (un fichier) + un dossier de photos.
-  Pas de service tiers à administrer, pas de compte cloud obligatoire.
-* **Interface** : HTML/CSS/JavaScript sans étape de compilation, carte **Leaflet** (2D, légère et rapide).
-* **Adresses belges** : registre officiel **ICAR du Service public de Wallonie** (gratuit, sans clé) pour les suggestions
-  et la localisation exacte au numéro près ; référentiel local de **1 984 communes/localités wallonnes** pour des suggestions
-  instantanées qui distinguent commune et localité (ex. *Charleroi — commune entière* vs *Gilly (6060) — localité de Charleroi*).
-* **Fonds de carte** : OpenStreetMap (par défaut, rapide) ou plan officiel du SPW (au choix dans Réglages).
-* **Filtrage et distances** calculés sur l’appareil : instantanés, même avec plusieurs milliers de références.
-* **Identité visuelle propre** : pétrole profond `#14323A` + safran `#F2B84B`, police Inter (hébergée localement),
+* **Netlify** publie l’interface : un site statique (HTML/CSS/JavaScript, carte **Leaflet**), sans serveur à entretenir.
+* **Supabase** (projet dédié à MyPinMap) stocke tout le reste :
+  * **base PostgreSQL** : adresses, unités, transactions, notes ;
+  * **connexion** : un seul compte, inscriptions publiques fermées ;
+  * **espace photos privé**.
+* **Règles d’accès dans la base (RLS)** : chaque ligne et chaque photo appartient au compte connecté. Un visiteur déconnecté,
+  ou tout autre compte, ne lit ni ne modifie rien, même en connaissant l’adresse exacte d’une fiche ou d’une photo.
+* **Aucune clé secrète dans le navigateur** : le site ne contient que l’adresse du projet Supabase et sa clé *publique*.
+  La construction refuse une clé secrète fournie par erreur.
+* **Adresses belges** :
+  * le registre officiel **ICAR du Service public de Wallonie** (gratuit, sans clé) donne les suggestions et la localisation au numéro près ;
+  * un référentiel de **1 984 communes/localités wallonnes**, embarqué dans le site, donne des suggestions instantanées
+    qui distinguent commune et localité (ex. *Charleroi — commune entière* vs *Gilly (6060) — localité de Charleroi*).
+* **Filtrage et distances** sont calculés sur l’appareil : c’est instantané, même avec plusieurs milliers de références.
+* **Enregistrement sans doublon** :
+  * l’appareil attribue lui-même les identifiants, et la base enregistre adresse + lot + transaction en une seule opération ;
+  * après une coupure réseau, « Réessayer » met à jour la même fiche au lieu d’en créer une seconde ;
+  * une relocation est une nouvelle transaction : l’historique est conservé.
+* **Identité visuelle propre** : pétrole profond `#14323A` + safran `#F2B84B`, police Inter (hébergée avec le site).
   *Vendu* = brique + « V », *Loué* = indigo + « L » (couleur **et** symbole **et** libellé).
 
 ---
 
-## 2. Essayer sur votre ordinateur
+## 2. Coûts et quotas
 
-Prérequis : **Node.js 22 LTS** (https://nodejs.org, installeur Windows/Mac).
+| Service | Offre | Coût pour MyPinMap | Effet sur votre autre application |
+|---|---|---|---|
+| Netlify | Gratuite (crédits mensuels partagés entre les sites de l’équipe) | 0 € | Les déploiements de MyPinMap consomment des crédits de l’équipe ; le trafic d’un seul utilisateur est négligeable. |
+| Supabase | Gratuite : **2 projets actifs maximum par compte** | 0 € si une place gratuite est libre | Projet séparé : base, clés et quotas de base de données distincts. Les quotas de trafic sont comptés par organisation. |
+| Supabase | Pro (25 $/mois par organisation) | ~25 $/mois si MyPinMap a sa propre organisation Pro | Aucun si l’organisation est distincte. |
+
+Où consulter vos offres :
+* **Supabase** › sélecteur d’organisation › *Billing* et *Usage*.
+* **Netlify** › *Team settings* › *Billing* / *Usage*.
+
+En offre gratuite, Supabase met en pause un projet inactif pendant 7 jours. Une utilisation régulière l’évite ; sinon,
+un clic sur *Restore* dans le tableau de bord le relance, sans perte de données.
+
+---
+
+## 3. Mise en place (une seule fois)
+
+### a. Projet Supabase dédié
+
+1. Créez un projet **MyPinMap**, dans une organisation qui n’héberge pas l’autre application de préférence. Région : *Frankfurt* ou *Paris*.
+2. Appliquez la migration `supabase/migrations/20261213000000_mypinmap.sql`. Elle crée :
+   * les tables et les règles d’accès ;
+   * l’espace photos privé ;
+   * la règle « compte unique ».
+
+   Deux façons de l’appliquer :
+   * en ligne de commande : `npx supabase link` puis `npx supabase db push` ;
+   * dans le tableau de bord : *SQL Editor* › coller le fichier › *Run*.
+3. **Authentication › Sign In / Providers** :
+   * désactivez **Allow new users to sign up** ;
+   * laissez **Email** activé (c’est la méthode de connexion).
+4. **Authentication › Users › Add user › Create new user** :
+   * saisissez votre e-mail et un mot de passe solide ;
+   * cochez *Auto Confirm User*.
+
+   C’est **le seul** compte possible : la base refuse tout compte supplémentaire.
+5. Notez, dans **Project Settings › API Keys**, l’URL du projet et la **Publishable key** (`sb_publishable_…`).
+   Ne copiez jamais la *Secret key* ailleurs que dans Supabase.
+
+### b. Site Netlify dédié
+
+1. *Add new project › Import an existing project* › GitHub › ce dépôt, branche `claude/mypinmap-netlify-supabase`
+   (ou `main` après fusion).
+2. Les réglages de construction sont lus depuis `netlify.toml` (`npm run build`, dossier `dist`).
+3. *Project configuration › Environment variables* :
+   * `SUPABASE_URL` = l’URL du projet ;
+   * `SUPABASE_PUBLISHABLE_KEY` = la clé publique ;
+   * facultatif : `APP_NAME`, `BASEMAP=spw`.
+4. Déployez, puis ouvrez l’adresse `https://….netlify.app` sur l’ordinateur et sur l’iPhone.
+   Dans Safari, choisissez *Partager › Sur l’écran d’accueil* pour une icône d’application.
+
+Le site applique des en-têtes de sécurité :
+* il ne peut joindre que Supabase, ICAR et les fonds de carte ;
+* il n’est ni indexé, ni intégrable dans une autre page.
+
+---
+
+## 4. Sauvegarde et restauration
+
+**Réglages › Télécharger une sauvegarde** produit un fichier `mypinmap-sauvegarde-AAAA-MM-JJ.zip` qui contient :
+* `mypinmap.json` : toutes les adresses, unités et transactions, archives et notes comprises ;
+* `photos/` : toutes les photos.
+
+C’est un .zip standard, qui s’ouvre sur Mac, Windows et iPhone. Conservez-le **hors de Supabase** : ordinateur, clé USB, iCloud Drive…
+
+**Réglages › Restaurer depuis une sauvegarde…** remet chaque fiche et chaque photo du fichier dans son état sauvegardé :
+* les fiches encodées depuis la sauvegarde restent intactes ;
+* relancer la restauration ne crée aucun doublon ;
+* une fiche supprimée définitivement revient avec sa photo.
+
+L’offre gratuite de Supabase ne comprend pas de sauvegarde automatique consultable. Téléchargez donc une sauvegarde
+après chaque série d’encodages, par exemple chaque semaine.
+
+---
+
+## 5. Essayer sur votre ordinateur (facultatif)
 
 ```bash
 npm install
-npm run setup        # crée VOTRE identifiant et mot de passe (12 caractères min.) + propose les données de démo
-npm start            # → MyPinMap démarré sur http://localhost:3000
+cp .env.example .env   # URL et clé PUBLIQUE de votre projet Supabase
+npm run build && npm run serve   # → http://localhost:8080
 ```
 
-Ouvrez http://localhost:3000 et connectez-vous.
-
-### Tester sur votre smartphone (même Wi-Fi)
-
-1. Laissez `npm start` tourner sur l’ordinateur.
-2. Trouvez l’adresse IP locale de l’ordinateur : Windows `ipconfig` (ligne « Adresse IPv4 », ex. `192.168.1.23`),
-   Mac : Réglages › Wi-Fi › Détails.
-3. Sur le smartphone connecté au même Wi-Fi : ouvrez `http://192.168.1.23:3000`.
-   Si rien ne s’affiche, autorisez Node.js dans le pare-feu de l’ordinateur (Windows le demande au premier lancement).
-4. Connectez-vous : vous voyez **les mêmes données** que sur l’ordinateur (une seule base).
-5. Optionnel : menu du navigateur › « Ajouter à l’écran d’accueil » pour une icône MyPinMap.
-
-> En local, la connexion n’est pas chiffrée (http) : à réserver aux essais à la maison.
-> Pour l’utiliser partout (4G, chez le client), il faut la mettre en ligne avec HTTPS (section 4).
+Pour développer sans toucher au projet en ligne, une copie locale complète de Supabase (Docker requis) se lance avec
+`npx supabase start` ; elle applique automatiquement la migration.
 
 ---
 
-## 3. Sauvegarde et restauration
-
-Vos données = **un fichier** `data/mypinmap.sqlite` **+ un dossier** `data/photos/`.
-
-| Quoi | Comment |
-|---|---|
-| Sauvegarde automatique | Le serveur crée chaque jour `data/backups/auto-AAAA-MM-JJ_HHhMM.tar.gz` (14 dernières conservées). |
-| Sauvegarde manuelle | `npm run backup` → `data/backups/sauvegarde-….tar.gz` (ou `npm run backup -- D:\MesSauvegardes`). |
-| Copie hors serveur | Dans l’application : **Réglages › Télécharger une sauvegarde** (fichier .tar.gz à garder sur votre PC / clé USB / cloud personnel). **Faites-le au moins une fois par mois.** |
-
-**Restaurer** (par exemple après une erreur, ou pour passer sur un nouveau serveur) :
-
-```bash
-# 1. arrêter le serveur (Ctrl+C, ou « docker compose stop app »)
-npm run restore -- chemin/vers/sauvegarde-2026-12-13_15h30.tar.gz
-# 2. redémarrer : npm start  (ou « docker compose start app »)
-```
-
-La restauration vérifie l’intégrité de l’archive, met d’abord vos données actuelles de côté dans
-`data/avant-restauration-<date>/`, puis remet la base et les photos de l’archive. Rien n’est perdu si vous vous trompez d’archive.
-
-Avec Docker : `docker compose run --rm app npm run restore -- /data/backups/<fichier>.tar.gz`.
-
----
-
-## 4. Mise en ligne (accès depuis smartphone partout)
-
-> **Choix retenu : C — machine chez vous + Tailscale (gratuit, rien d’exposé sur Internet).**
-> Guide pas à pas : [`docs/HEBERGEMENT-MAISON.md`](docs/HEBERGEMENT-MAISON.md)
-> (démarrage automatique Windows / Mac / Linux, accès HTTPS depuis le smartphone, copie des sauvegardes hors de la machine).
-> Les autres options restent possibles plus tard.
-
-L’application doit tourner sur une machine allumée en permanence, avec HTTPS. Options, de la plus simple à maintenir à la moins chère :
-
-| Option | Coût indicatif (à vérifier chez le fournisseur) | Ce qu’il faut faire |
-|---|---|---|
-| **A. Petit serveur loué (VPS)** en Europe, ex. Hetzner, OVHcloud, Scaleway | ~4 à 7 €/mois (+ ~10 €/an si vous voulez un nom de domaine) | Installer Docker, copier le projet, `docker compose up -d --build`, `docker compose exec app npm run setup`. HTTPS automatique par Caddy (fichier `Caddyfile`). |
-| **B. Plateforme d’hébergement** avec disque persistant (ex. Fly.io, Render) | ~3 à 10 €/mois selon la plateforme (disque persistant souvent payant) | Déployer le `Dockerfile`, monter un volume sur `/data`. |
-| **C. Chez vous** (PC, Mac, mini-PC ou Raspberry Pi) + Tailscale | 0 €/mois | Machine allumée en permanence ; sauvegardes copiées hors de la machine (`BACKUP_COPY_DIR`). Voir `docs/HEBERGEMENT-MAISON.md`. |
-
-
-
-Variables utiles en production : `COOKIE_SECURE=1`, `APP_NAME`, `BASEMAP=osm|spw` (voir `.env.example`).
-
----
-
-## 5. Services cartographiques : clés, limites, coûts
+## 6. Services cartographiques : clés, limites, coûts
 
 | Service | Usage | Clé | Coût | Limites |
 |---|---|---|---|---|
-| ICAR — géocodage du Service public de Wallonie (`geoservices.wallonie.be/geocodeWS`) | Suggestions d’adresses, localisation au numéro près, commune et localité officielles | Aucune | Gratuit | Couvre la **Wallonie** (Charleroi et environs inclus). Bruxelles/Flandre : réglage `GEOCODE_SCOPES=WAL,BRU,VLA`, résultats moins complets → placez le repère à la main. Service public sans engagement de disponibilité : si indisponible, vous pouvez toujours placer le repère vous-même. |
+| ICAR — géocodage du Service public de Wallonie (`geoservices.wallonie.be/geocodeWS`) | Suggestions d’adresses, localisation au numéro près, commune et localité officielles | Aucune | Gratuit | Couvre la **Wallonie** (Charleroi et environs inclus). Hors Wallonie : placez le repère à la main. Service public sans engagement de disponibilité : si indisponible, vous pouvez toujours placer le repère vous-même. |
 | Tuiles OpenStreetMap (`tile.openstreetmap.org`) | Fond de carte par défaut | Aucune | Gratuit | Politique d’usage « raisonnable » : parfaite pour un utilisateur seul. Attribution affichée. Si un jour c’était insuffisant : MapTiler / Stadia (offres gratuites avec clé, puis payantes) — **rien n’est activé**. |
 | Plan du SPW (`geoservices.wallonie.be/arcgis`) | Fond officiel alternatif (bâti, noms de rues) | Aucune | Gratuit | Wallonie uniquement, plus lent qu’OSM. |
 | Référentiel communes/localités | Suggestions instantanées | — | — | Fichier `public/data/localites.json` généré depuis ICAR ; à régénérer rarement : `npm run build:gazetteer`. |
 
-**Aucun service payant n’est utilisé.**
+Ces services sont appelés directement par le navigateur ; ils ne reçoivent que l’adresse recherchée ou la zone de carte affichée.
 
 ---
 
-## 6. Données de démonstration (entièrement fictives)
+## 7. Données de démonstration (entièrement fictives)
 
-Rues inventées (« Rue Fictive des Tilleuls », « Place de la Démo »…), prix et dates inventés, badge **« Démo – fictif »** sur chaque fiche :
-une maison vendue (Châtelineau), une maison vendue (Gilly), un appartement loué (Charleroi), un immeuble à Gilly avec
-**rez commercial + appartement 011 (deux locations successives) + appartement 021**, un terrain vendu (Jumet).
+Les rues, les prix et les dates sont inventés (« Rue Fictive des Tilleuls », « Place de la Démo »…), et chaque fiche porte le badge **« Démo – fictif »**.
 
-Retrait en un clic : **Réglages › Retirer les données de démonstration** (ou `npm run demo:remove`). Vos fiches ne sont jamais touchées.
-Rechargement : `npm run demo:load`.
+Les données comprennent :
+* une maison vendue à Châtelineau et une maison vendue à Gilly ;
+* un appartement loué à Charleroi ;
+* un immeuble à Gilly avec **rez commercial + appartement 011 (deux locations successives) + appartement 021** ;
+* un terrain vendu à Jumet.
+
+Chargement : **Réglages › Charger des données de démonstration fictives** (proposé quand le compte est vide).
+Retrait en un clic : **Réglages › Retirer les données de démonstration**. Vos fiches ne sont jamais touchées.
 
 ---
 
-## 7. Vérifications
+## 8. Vérifications
 
-Script automatique : `MPM_USER=… MPM_PASSWORD=… npm run test:e2e` (serveur démarré, données de démo chargées ; nécessite
-Playwright : `npm i -D playwright && npx playwright install chromium`). Captures dans `tests/screenshots/`.
+Prérequis : Playwright (`npm i -D playwright && npx playwright install chromium`). Captures dans `tests/screenshots/`.
 
-| Parcours | Vérifié automatiquement (Chromium, ordinateur 1440 px + smartphone iPhone 13 émulé) |
+```bash
+MPM_URL=https://….netlify.app MPM_USER=e-mail MPM_PASSWORD=… npm run test:e2e      # 4 parcours + sauvegarde/restauration
+MPM_URL=https://….netlify.app MPM_USER=e-mail MPM_PASSWORD=… npm run test:securite # accès déconnecté / liens directs
+```
+
+| Contrôle | Résultat (Chromium, ordinateur 1440 px + iPhone 13 émulé, Supabase local) |
 |---|---|
-| 1. Vente encodée sur ordinateur, retrouvée sur smartphone avec le bon prix et la bonne date | ✔ (y compris coupure réseau simulée : saisie conservée, « Réessayer », **une seule** transaction créée ; notes masquées par défaut) |
-| 2. Recherche autour d’une adresse : bien dans le rayon même s’il est dans une autre commune | ✔ (adresse à Gilly/Charleroi, bien à Châtelineau/Châtelet à 530 m : absent à 500 m, présent à 1 km, tri par distance, message « Aucune location enregistrée à moins de 500 m » + « Élargir à 1 km ») |
-| 3. Deux logements à la même adresse, locations successives d’une même unité | ✔ (choix 011/021 sur le repère commun, historique 620 € → 690 €, nouvelle location du 021 ajoutée sans perdre la précédente) |
-| 4. Smartphone : fermer une fiche et retrouver carte, filtres et liste exactement | ✔ (recherche, filtres, rayon, zoom et position de la carte au pixel près, défilement de la liste) |
-
-Testés aussi manuellement en ligne de commande : sauvegarde téléchargeable, restauration, envoi/lecture de photo,
-refus de l’accès aux données et photos sans connexion.
-
-Non vérifié ici : affichage sur un vrai smartphone (testé en émulation), tuiles OpenStreetMap (inaccessibles depuis
-l’environnement de développement ; le plan SPW a servi pour les captures), mise en ligne HTTPS (à faire selon l’option choisie).
+| 1. Vente avec photo encodée sur ordinateur, retrouvée sur smartphone avec le bon prix, la bonne date et la photo | ✔ Coupure réseau simulée pendant l’enregistrement : la saisie est conservée, « Réessayer » enregistre **une seule** transaction. Les notes sont masquées par défaut. |
+| 2. Recherche autour d’une adresse : bien dans le rayon même s’il est dans une autre commune | ✔ Le bien à Châtelineau (Châtelet) est absent à 500 m, présent à 1 km, et la liste est triée par distance. |
+| 3. Deux logements à la même adresse, locations successives d’une même unité | ✔ Choix 011/021 sur le repère commun, historique 620 € → 690 €. |
+| 4. Smartphone : fermer une fiche et retrouver carte, filtres et liste exactement | ✔ |
+| Sauvegarde .zip → suppression définitive → restauration | ✔ La fiche revient avec sa photo, son prix, sa date et ses notes, sans doublon. |
+| Visiteur déconnecté : tables, fiche par identifiant, enregistrement, photo par lien public ou direct, liste des photos | ✔ Tout est refusé. |
+| Inscription publique, second compte | ✔ Les deux sont refusés. |
+| Autre compte (essai) : lecture, modification, suppression, photo | ✔ Rien n’est visible ni modifiable. |
 
 ---
 
-## 8. Structure
+## 9. Structure
 
 ```
-server/            API Express, SQLite, authentification, géocodage ICAR, sauvegardes
-  config.js        ← nom de l'application, slogan, point de départ de la carte
-public/            interface (HTML, CSS, modules JS), icônes, référentiel des localités
-scripts/           setup (compte), backup, restore, demo, build-gazetteer, build-icons
-tests/parcours.mjs vérification automatique des 4 parcours
-data/              (créé au démarrage, non versionné) base, photos, sauvegardes
+public/                      interface (HTML, CSS, modules JS), icônes, référentiel des localités
+  js/api.js                  accès aux données (Supabase) et au géocodage
+  js/geo.js                  géocodage ICAR (Wallonie)
+  js/backup.js               sauvegarde / restauration .zip avec photos
+supabase/migrations/         tables, règles d'accès, espace photos privé, compte unique
+supabase/config.toml         copie locale de Supabase (développement)
+scripts/build.mjs            construction du site pour Netlify (+ en-têtes de sécurité)
+netlify.toml                 réglages Netlify
+tests/                       parcours.mjs (4 parcours + sauvegarde), securite.mjs (accès)
 ```
 
-Changer de mot de passe : `npm run setup` (déconnecte tous les appareils).
+Changer de mot de passe : **Réglages › Changer mon mot de passe** (connecté).
+Le compte ne peut pas être supprimé tant qu’il contient des fiches : c’est une protection contre une fausse manœuvre.
 
-## 9. Captures (générées par le test automatique)
+## 10. Captures
 
 `docs/captures/` : fiche sur ordinateur, fiche sur smartphone, recherche par rayon (1 km), message « aucun résultat »,
 choix de l'unité à une même adresse, historique des locations du 011, carte avant/après fermeture d'une fiche,

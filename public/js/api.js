@@ -1,4 +1,12 @@
-// Appels au serveur. Distingue clairement « réseau indisponible » d'une erreur de saisie.
+// Accès aux données : Supabase (base, connexion, photos) et service d'adresses wallon (ICAR).
+// Les autres modules appellent api('/chemin') comme avant ; ce fichier traduit chaque appel.
+// Seule la clé publique (« publishable ») de Supabase est présente dans le navigateur :
+// les règles d'accès (RLS) de la base limitent toutes les données au compte connecté.
+import config from './config.js';
+import * as geo from './geo.js';
+import { validateAddress, validateUnit, validateTransaction, isId, PROPERTY_TYPES, CONDITIONS, PEB } from './validate.js';
+import { DEMO } from './demo-data.js';
+
 export class NetworkError extends Error {}
 export class ApiError extends Error {
   constructor(message, status, body) { super(message); this.status = status; this.body = body; }
@@ -7,27 +15,312 @@ export class ApiError extends Error {
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
-export async function api(path, { method = 'GET', body, raw, contentType, timeout = 20000 } = {}) {
-  let res;
+export const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+
+// ---------------------------------------------------------------- Client Supabase
+let netFailures = 0;
+async function timedFetch(input, init = {}) {
+  const t = AbortSignal.timeout(init.method && init.method !== 'GET' ? 60000 : 20000);
+  const signal = init.signal && AbortSignal.any ? AbortSignal.any([init.signal, t]) : (init.signal || t);
   try {
-    res = await fetch('/api' + path, {
-      method, credentials: 'same-origin',
-      headers: raw ? { 'Content-Type': contentType } : body ? { 'Content-Type': 'application/json' } : {},
-      body: raw || (body ? JSON.stringify(body) : undefined),
-      signal: AbortSignal.timeout(timeout),
-    });
-  } catch {
-    throw new NetworkError('Connexion impossible avec le serveur.');
+    return await fetch(input, { ...init, signal });
+  } catch (e) {
+    netFailures++;
+    throw e;
   }
-  let data = null;
-  try { data = await res.json(); } catch { /* corps vide */ }
-  if (res.status === 401 && path !== '/login') { onUnauthorized(); }
-  if (!res.ok) {
-    if (res.status >= 502 && res.status <= 504 && !data?.error) throw new NetworkError('Le serveur ne répond pas.');
-    throw new ApiError(data?.error || `Erreur ${res.status}`, res.status, data);
+}
+
+export const sb = window.supabase.createClient(config.supabaseUrl, config.supabaseKey, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'mpm-auth' },
+  global: { fetch: timedFetch },
+});
+
+const NET_RE = /failed to fetch|load failed|networkerror|network request failed|timeout|aborted|fetch failed/i;
+
+// Exécute une requête Supabase et convertit les erreurs en messages clairs
+async function run(fn) {
+  const before = netFailures;
+  let r;
+  try { r = await fn(); } catch (e) {
+    if (netFailures > before || NET_RE.test(e?.message || '')) throw new NetworkError('Connexion impossible avec le serveur.');
+    throw e;
   }
+  if (!r?.error) return r;
+  const e = r.error;
+  if (netFailures > before || r.status === 0 || NET_RE.test(e.message || '')) throw new NetworkError('Connexion impossible avec le serveur.');
+  if (r.status === 401 || e.code === 'PGRST301' || e.code === 'PGRST303' || /JWT/i.test(e.message || '')) {
+    onUnauthorized();
+    throw new ApiError('Session expirée : reconnectez-vous.', 401);
+  }
+  throw dbError(e, r.status);
+}
+
+function dbError(e, status) {
+  if (e.code === '23503' && /photo/.test(e.message || '')) {
+    return new ApiError('Certains champs sont à corriger.', 422, { fields: { 'tx.photo': 'La photo n’a pas encore été envoyée. Réessayez.' } });
+  }
+  if (e.code === 'P0001') return new ApiError(e.message, 422, { error: e.message });
+  if (e.code === '23514') return new ApiError('Une valeur ne respecte pas le format attendu.', 422);
+  if (e.code === '42501') return new ApiError('Accès refusé.', 403);
+  return new ApiError(e.message || `Erreur ${status}`, status || 500);
+}
+
+async function currentUser() {
+  const { data } = await sb.auth.getSession();
+  return data.session?.user || null;
+}
+
+// Lit toutes les lignes d'une table, par pages de 1000
+async function selectAll(table, columns, modify = (q) => q) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const { data } = await run(() => modify(sb.from(table).select(columns)).order('id').range(from, from + 999));
+    out.push(...data);
+    if (data.length < 1000) return out;
+  }
+}
+
+const TX_LIST = 'id,unit_id,kind,tx_date,price,asking_price,rent,charges,asking_rent,condition,peb,photo_id,is_demo,has_notes,created_at,updated_at';
+
+async function listAll() {
+  const [addresses, units, txs] = await Promise.all([
+    selectAll('addresses', '*'),
+    selectAll('units', '*'),
+    selectAll('transactions', TX_LIST, (q) => q.is('archived_at', null)),
+  ]);
+  txs.sort((a, b) => b.tx_date.localeCompare(a.tx_date));
+  const byUnit = new Map();
+  for (const t of txs) {
+    if (!byUnit.has(t.unit_id)) byUnit.set(t.unit_id, []);
+    byUnit.get(t.unit_id).push(t);
+  }
+  const byAddr = new Map();
+  for (const u of units) {
+    u.transactions = byUnit.get(u.id) || [];
+    if (!byAddr.has(u.address_id)) byAddr.set(u.address_id, []);
+    byAddr.get(u.address_id).push(u);
+  }
+  return addresses.map((a) => ({ ...a, units: byAddr.get(a.id) || [] }));
+}
+
+async function count(table, modify) {
+  const { count: n } = await run(() => modify(sb.from(table).select('id', { count: 'exact', head: true })));
+  return n ?? 0;
+}
+
+async function stats() {
+  const [transactions, archived, demo, photos] = await Promise.all([
+    count('transactions', (q) => q.is('archived_at', null)),
+    count('transactions', (q) => q.not('archived_at', 'is', null)),
+    count('transactions', (q) => q.eq('is_demo', true)),
+    count('photos', (q) => q),
+  ]);
+  return { transactions, archived, demo, photos };
+}
+
+async function getUnit(id) {
+  if (!isId(id)) throw new ApiError('Référence introuvable.', 404);
+  const { data: unit } = await run(() => sb.from('units').select('*').eq('id', id).maybeSingle());
+  if (!unit) throw new ApiError('Référence introuvable.', 404);
+  const [{ data: address }, { data: txs }] = await Promise.all([
+    run(() => sb.from('addresses').select('*').eq('id', unit.address_id).single()),
+    run(() => sb.from('transactions').select('*').eq('unit_id', id).is('archived_at', null).order('tx_date', { ascending: false })),
+  ]);
+  return { ...unit, address, transactions: txs };
+}
+
+// Enregistrement idempotent : les identifiants sont générés par l'appareil.
+async function save(body = {}) {
+  const errors = {};
+  const { address: a = {}, unit: u = {}, transaction: t } = body;
+  if (!isId(a.id) || !isId(u.id) || (t && !isId(t.id))) throw new ApiError('Identifiants invalides.', 400);
+  const va = validateAddress(a); Object.assign(errors, va.errors);
+  const vu = validateUnit(u); Object.assign(errors, vu.errors);
+  const vt = t ? validateTransaction(t) : null; if (vt) Object.assign(errors, vt.errors);
+  if (Object.keys(errors).length) throw new ApiError('Certains champs sont à corriger.', 422, { fields: errors });
+  const { data } = await run(() => sb.rpc('save_reference', {
+    p_address: { ...va.value, id: a.id, is_demo: Boolean(a.is_demo) },
+    p_unit: { ...vu.value, id: u.id, is_demo: Boolean(u.is_demo) },
+    p_tx: vt ? { ...vt.value, id: t.id, is_demo: Boolean(t.is_demo) } : null,
+  }));
+  if (data?.error) throw new ApiError(data.error, 422, { error: data.error });
+  return { ok: true, unit: await getUnit(u.id) };
+}
+
+async function setArchived(id, archived) {
+  const { data } = await run(() => sb.from('transactions')
+    .update({ archived_at: archived ? new Date().toISOString() : null }).eq('id', id).select('id'));
+  if (!data.length) throw new ApiError('Référence introuvable.', 404);
+  return { ok: true };
+}
+
+async function listArchived() {
+  const { data: txs } = await run(() => sb.from('transactions').select('id,unit_id,kind,tx_date,price,rent,archived_at')
+    .not('archived_at', 'is', null).order('archived_at', { ascending: false }));
+  if (!txs.length) return [];
+  const unitIds = [...new Set(txs.map((t) => t.unit_id))];
+  const { data: units } = await run(() => sb.from('units').select('id,address_id,label,property_type').in('id', unitIds));
+  const { data: addrs } = await run(() => sb.from('addresses').select('id,street,number,postal_code,localite')
+    .in('id', [...new Set(units.map((u) => u.address_id))]));
+  const U = new Map(units.map((u) => [u.id, u])), A = new Map(addrs.map((x) => [x.id, x]));
+  return txs.map((t) => {
+    const u = U.get(t.unit_id) || {}, ad = A.get(u.address_id) || {};
+    return { ...t, label: u.label, property_type: u.property_type, street: ad.street, number: ad.number, postal_code: ad.postal_code, localite: ad.localite };
+  });
+}
+
+// Suppression définitive (archives, données de démonstration) : base puis fichiers photo devenus inutiles
+async function deleteTransactions(ids) {
+  if (!ids.length) return 0;
+  const { data } = await run(() => sb.rpc('delete_transactions', { p_ids: ids }));
+  if (data.photos?.length) await removePhotoFiles(data.photos);
+  return data.deleted;
+}
+
+// ---------------------------------------------------------------- Photos (espace privé)
+// Les photos ne sont jamais exposées par un lien public : elles sont téléchargées avec la session
+// du compte connecté, puis affichées depuis la mémoire de l'appareil.
+const photoPath = (uid, id) => `${uid}/${id}`;
+const photoCache = new Map();
+
+async function uploadPhoto(id, blob) {
+  if (!isId(id)) throw new ApiError('Identifiant invalide.', 400);
+  const user = await currentUser();
+  if (!user) { onUnauthorized(); throw new ApiError('Session expirée : reconnectez-vous.', 401); }
+  const type = blob.type || 'image/jpeg';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) throw new ApiError('Format de photo non pris en charge (JPEG, PNG ou WebP).', 400);
+  await run(() => sb.storage.from('photos').upload(photoPath(user.id, id), blob, { contentType: type, upsert: true, cacheControl: '3600' }));
+  await run(() => sb.from('photos').upsert({ id, mime: type, bytes: blob.size }, { onConflict: 'id', ignoreDuplicates: true }));
+  return { ok: true, id };
+}
+
+export async function photoBlob(id) {
+  const user = await currentUser();
+  if (!user) throw new ApiError('Session expirée : reconnectez-vous.', 401);
+  const { data } = await run(() => sb.storage.from('photos').download(photoPath(user.id, id)));
   return data;
 }
 
-export const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
-  : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+export async function photoUrl(id) {
+  if (!photoCache.has(id)) {
+    const p = photoBlob(id).then((b) => URL.createObjectURL(b));
+    photoCache.set(id, p);
+    p.catch(() => photoCache.delete(id));
+  }
+  return photoCache.get(id);
+}
+
+// Remplit les <img data-photo="id"> d'un fragment affiché
+export function hydratePhotos(root = document) {
+  for (const img of root.querySelectorAll('img[data-photo]:not([src])')) {
+    img.addEventListener('load', () => img.classList.remove('skel'), { once: true });
+    photoUrl(img.dataset.photo).then((u) => { img.src = u; }).catch(() => {
+      img.classList.remove('skel');
+      img.replaceWith(Object.assign(document.createElement('p'), { className: 'field-hint', textContent: 'Photo indisponible hors connexion.' }));
+    });
+  }
+}
+
+async function removePhotoFiles(ids) {
+  const user = await currentUser();
+  if (!user || !ids.length) return;
+  await run(() => sb.storage.from('photos').remove(ids.map((id) => photoPath(user.id, id))));
+  ids.forEach((id) => photoCache.delete(id));
+}
+
+// ---------------------------------------------------------------- Démo
+async function loadDemo() {
+  let n = 0;
+  for (const d of DEMO) {
+    const address = { ...d.address, id: uuid(), position_source: 'manuel', is_demo: true };
+    for (const u of d.units) {
+      const { transactions, ...unitData } = u;
+      const unit = { ...unitData, id: uuid(), is_demo: true };
+      for (const t of transactions) {
+        await save({ address, unit, transaction: { ...t, tx_date: t.tx_date, id: uuid(), is_demo: true } });
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
+async function removeDemo() {
+  const { data } = await run(() => sb.from('transactions').select('id').eq('is_demo', true));
+  return deleteTransactions(data.map((r) => r.id));
+}
+
+// ---------------------------------------------------------------- Connexion
+const AUTH_MSG = {
+  invalid_credentials: 'E-mail ou mot de passe incorrect.',
+  email_not_confirmed: 'Adresse e-mail non confirmée.',
+  over_request_rate_limit: 'Trop de tentatives. Patientez quelques minutes.',
+  user_banned: 'Ce compte est bloqué.',
+};
+
+async function login({ email, password }) {
+  const before = netFailures;
+  const { error } = await sb.auth.signInWithPassword({ email: String(email || '').trim(), password: password || '' });
+  if (!error) return { ok: true };
+  if (netFailures > before || error.status === 0 || NET_RE.test(error.message)) throw new NetworkError('Serveur injoignable.');
+  throw new ApiError(AUTH_MSG[error.code] || (error.status === 400 ? AUTH_MSG.invalid_credentials : error.message), error.status || 400);
+}
+
+async function logout() {
+  photoCache.forEach((p) => p.then((u) => URL.revokeObjectURL(u)).catch(() => {}));
+  photoCache.clear();
+  await sb.auth.signOut({ scope: 'local' });
+  return { ok: true };
+}
+
+sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') onUnauthorized(); });
+
+// ---------------------------------------------------------------- Routeur
+const appConfig = () => ({
+  appName: config.appName, tagline: config.tagline, mapStart: config.mapStart, basemap: config.basemap,
+  propertyTypes: PROPERTY_TYPES, conditions: CONDITIONS, peb: PEB,
+});
+
+export async function api(path, { method = 'GET', body, raw } = {}) {
+  const [p, qs] = path.split('?');
+  const q = new URLSearchParams(qs || '');
+  const seg = p.split('/').filter(Boolean);
+  const geoCall = async (fn) => {
+    try { return await fn(); } catch (e) { throw e instanceof geo.GeoError ? new ApiError(e.message, 502) : e; }
+  };
+  switch (`${method} /${seg[0]}${seg[1] && seg[0] !== 'units' && seg[0] !== 'photos' && seg[0] !== 'transactions' ? '/' + seg[1] : ''}`) {
+    case 'GET /session': return { authenticated: Boolean(await currentUser()), appName: config.appName, tagline: config.tagline };
+    case 'POST /login': return login(body || {});
+    case 'POST /logout': return logout();
+    case 'GET /config': return appConfig();
+    case 'GET /references': { const [addresses, s] = await Promise.all([listAll(), stats()]); return { addresses, stats: s }; }
+    case 'GET /units': return getUnit(seg[1]);
+    case 'POST /save': return save(body);
+    case 'POST /transactions':
+      if (seg[2] === 'archive') return setArchived(seg[1], true);
+      if (seg[2] === 'restore') return setArchived(seg[1], false);
+      if (seg[2] === 'delete') return { ok: true, deleted: await deleteTransactions([seg[1]]) };
+      break;
+    case 'GET /archives': return listArchived();
+    case 'POST /photos': return uploadPhoto(seg[1], raw);
+    case 'GET /geo/search': {
+      const s = q.get('q')?.trim() || '';
+      if (s.length < 3) return [];
+      const lat = Number(q.get('lat')), lng = Number(q.get('lng'));
+      return geoCall(() => geo.searchAddresses(s, Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : config.mapStart));
+    }
+    case 'GET /geo/geocode': {
+      const a = Object.fromEntries(q);
+      if (!a.street || !/^\d{4}$/.test(a.postal_code || '')) throw new ApiError('Indiquez au moins la rue et le code postal.', 400);
+      return geoCall(() => geo.geocode(a));
+    }
+    case 'GET /geo/reverse': return geoCall(() => geo.reverse(Number(q.get('lat')), Number(q.get('lng'))));
+    case 'POST /demo/load': return { ok: true, loaded: await loadDemo() };
+    case 'POST /demo/remove': return { ok: true, removed: await removeDemo() };
+    default: break;
+  }
+  throw new ApiError('Adresse inconnue.', 404);
+}
+
+export { selectAll, run, currentUser, removePhotoFiles };

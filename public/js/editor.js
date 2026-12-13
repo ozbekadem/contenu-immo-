@@ -1,6 +1,6 @@
 // Formulaire d'encodage : adresse → lot/unité → caractéristiques → transaction → photo et notes.
 // Les identifiants sont créés sur l'appareil : « Réessayer » après une coupure ne crée jamais de doublon.
-import { api, uuid, NetworkError, ApiError } from './api.js';
+import { api, uuid, NetworkError, ApiError, photoUrl } from './api.js';
 import { store } from './store.js';
 import { euro, date as fmtDate, parseDate, esc, norm } from './format.js';
 import { $, $$, toast, debounce, icons } from './ui.js';
@@ -66,7 +66,7 @@ export async function openEditor(mode, opts = {}) {
       const t = full.transactions.find((x) => x.id === opts.txId) || full.transactions[0];
       f.tx = { id: t.id, kind: t.kind, tx_date: fmtDate(t.tx_date), price: numStr(t.price), asking_price: numStr(t.asking_price), rent: numStr(t.rent),
         charges: numStr(t.charges), asking_rent: numStr(t.asking_rent), condition: t.condition || '', peb: t.peb || '', notes: t.notes || '', photo_id: t.photo_id, existing: true };
-      if (t.photo_id) f.photo = { id: t.photo_id, url: `/api/photos/${t.photo_id}`, uploaded: true };
+      if (t.photo_id) f.photo = { id: t.photo_id, url: await photoUrl(t.photo_id).catch(() => ''), uploaded: true };
     }
   }
   render();
@@ -652,7 +652,7 @@ async function save() {
   try {
     if (f.photo && !f.photo.uploaded && f.photo.dataUrl) {
       const blob = await (await fetch(f.photo.dataUrl)).blob();
-      await api(`/photos/${f.photo.id}`, { method: 'POST', raw: blob, contentType: 'image/jpeg', timeout: 60000 });
+      await api(`/photos/${f.photo.id}`, { method: 'POST', raw: blob });
       f.photo.uploaded = true;
     }
     const res = await api('/save', { method: 'POST', body: payload });

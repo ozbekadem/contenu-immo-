@@ -1,0 +1,166 @@
+// Sauvegarde et restauration complètes, depuis l'application (ordinateur ou iPhone).
+// Le fichier .zip contient toutes les fiches (adresses, unités, transactions, y compris archivées
+// et notes) dans mypinmap.json, et toutes les photos dans le dossier photos/.
+import { sb, run, selectAll, photoBlob, currentUser, NetworkError, ApiError } from './api.js';
+
+const FORMAT = 'mypinmap-sauvegarde';
+const VERSION = 1;
+const TABLES = ['addresses', 'units', 'photos', 'transactions']; // ordre imposé par les liens entre tables
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+
+// ---------------------------------------------------------------- ZIP (sans compression)
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function dosTime(d) {
+  return {
+    time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1),
+    date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(),
+  };
+}
+
+export function zip(files) {
+  const enc = new TextEncoder();
+  const parts = [], central = [];
+  let offset = 0;
+  const { time, date } = dosTime(new Date());
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const data = f.data;
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true); local.setUint16(4, 20, true); local.setUint16(6, 0x0800, true);
+    local.setUint16(8, 0, true); local.setUint16(10, time, true); local.setUint16(12, date, true);
+    local.setUint32(14, crc, true); local.setUint32(18, data.length, true); local.setUint32(22, data.length, true);
+    local.setUint16(26, name.length, true); local.setUint16(28, 0, true);
+    parts.push(local.buffer, name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint16(10, 0, true); c.setUint16(12, time, true); c.setUint16(14, date, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true);
+    c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+    central.push(c.buffer, name);
+    offset += 30 + name.length + data.length;
+  }
+  const cdSize = central.reduce((s, p) => s + p.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+}
+
+export async function unzip(buf) {
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Ce fichier n’est pas une sauvegarde .zip valide.');
+  const n = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  const out = new Map();
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('Sauvegarde endommagée.');
+    const method = dv.getUint16(p + 10, true);
+    const size = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), commentLen = dv.getUint16(p + 32, true);
+    const localOff = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nameLen));
+    const start = localOff + 30 + dv.getUint16(localOff + 26, true) + dv.getUint16(localOff + 28, true);
+    let data = u8.subarray(start, start + size);
+    if (method === 8) {
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      data = new Uint8Array(await new Response(stream).arrayBuffer());
+    } else if (method !== 0) throw new Error('Format de compression non pris en charge.');
+    if (!name.endsWith('/')) out.set(name, data);
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- Sauvegarde
+export async function createBackup(onProgress = () => {}) {
+  const user = await currentUser();
+  if (!user) throw new ApiError('Session expirée : reconnectez-vous.', 401);
+  onProgress('Lecture des fiches…');
+  const data = {};
+  for (const t of TABLES) data[t] = (await selectAll(t, '*')).map(({ owner_id, ...row }) => row);
+  const files = [];
+  let i = 0;
+  for (const ph of data.photos) {
+    onProgress(`Photos ${++i}/${data.photos.length}…`);
+    const blob = await photoBlob(ph.id);
+    files.push({ name: `photos/${ph.id}.${EXT[ph.mime] || 'jpg'}`, data: new Uint8Array(await blob.arrayBuffer()) });
+  }
+  const manifest = {
+    format: FORMAT, version: VERSION, created_at: new Date().toISOString(),
+    counts: Object.fromEntries(TABLES.map((t) => [t, data[t].length])), data,
+  };
+  files.unshift({ name: 'mypinmap.json', data: new TextEncoder().encode(JSON.stringify(manifest, null, 1)) });
+  const day = new Date().toLocaleDateString('fr-BE', { timeZone: 'Europe/Brussels' }).split('/').reverse().join('-');
+  return { blob: zip(files), filename: `mypinmap-sauvegarde-${day}.zip`, counts: manifest.counts };
+}
+
+export function download(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// ---------------------------------------------------------------- Restauration
+// Fusion : les fiches de la sauvegarde sont recréées ou remises dans leur état sauvegardé ;
+// les fiches encodées depuis ne sont pas touchées. Relancer la restauration ne crée pas de doublon.
+export async function restoreBackup(file, onProgress = () => {}) {
+  const user = await currentUser();
+  if (!user) throw new ApiError('Session expirée : reconnectez-vous.', 401);
+  onProgress('Lecture du fichier…');
+  const entries = await unzip(await file.arrayBuffer());
+  const json = entries.get('mypinmap.json');
+  if (!json) throw new Error('Ce fichier ne contient pas de sauvegarde MyPinMap (mypinmap.json manquant).');
+  const m = JSON.parse(new TextDecoder().decode(json));
+  if (m.format !== FORMAT || m.version > VERSION) throw new Error('Format de sauvegarde non reconnu.');
+  const clean = (rows) => rows.map(({ owner_id, has_notes, units, transactions, address, ...r }) => r);
+
+  const upsert = async (table, rows) => {
+    for (let k = 0; k < rows.length; k += 500) {
+      await run(() => sb.from(table).upsert(rows.slice(k, k + 500), { onConflict: 'id' }));
+    }
+  };
+  onProgress('Adresses…');
+  await upsert('addresses', clean(m.data.addresses || []));
+  onProgress('Unités…');
+  await upsert('units', clean(m.data.units || []));
+  const photos = clean(m.data.photos || []);
+  let i = 0, missing = 0;
+  for (const ph of photos) {
+    onProgress(`Photos ${++i}/${photos.length}…`);
+    const bytes = entries.get(`photos/${ph.id}.${EXT[ph.mime] || 'jpg'}`);
+    if (!bytes) { missing++; continue; }
+    await run(() => sb.storage.from('photos').upload(`${user.id}/${ph.id}`, new Blob([bytes], { type: ph.mime }),
+      { contentType: ph.mime, upsert: true, cacheControl: '3600' }));
+    await upsert('photos', [ph]);
+  }
+  onProgress('Transactions…');
+  const restoredPhotos = new Set(photos.filter((ph) => entries.has(`photos/${ph.id}.${EXT[ph.mime] || 'jpg'}`)).map((ph) => ph.id));
+  await upsert('transactions', clean(m.data.transactions || []).map((t) => (t.photo_id && !restoredPhotos.has(t.photo_id) ? { ...t, photo_id: null } : t)));
+  return { counts: m.counts, created_at: m.created_at, missingPhotos: missing };
+}
+
+export { NetworkError };

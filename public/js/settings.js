@@ -1,5 +1,6 @@
 // Réglages : fond de carte, sauvegarde téléchargeable, archives, données de démonstration, déconnexion.
-import { api } from './api.js';
+import { api, sb, NetworkError } from './api.js';
+import { createBackup, restoreBackup, download } from './backup.js';
 import { store } from './store.js';
 import { euro, date, esc } from './format.js';
 import { $, toast, icons } from './ui.js';
@@ -21,13 +22,17 @@ export async function openSettings() {
       <div class="stat-row"><span>Dont fictives (démo)</span><b>${s.demo ?? 0}</b></div>
       <div class="stat-row"><span>Archivées</span><b>${s.archived ?? 0}</b></div>
       <div class="stat-row"><span>Photos</span><b>${s.photos ?? 0}</b></div>
+      ${!s.transactions && !s.archived ? `<button type="button" class="btn btn-secondary" data-act="demo-load">Charger des données de démonstration fictives</button>
+        <span class="field-hint">Ajoute quelques biens inventés, marqués « Démo – fictif », pour essayer l’application. Ils se retirent en un clic.</span>` : ''}
       ${s.demo ? `<button type="button" class="btn btn-danger" data-act="demo-remove">Retirer les données de démonstration</button>
         <span class="field-hint">Supprime uniquement les ${s.demo} transactions fictives marquées « Démo ». Vos propres fiches ne sont pas touchées.</span>` : ''}
     </section>
     <section class="card"><h3>Sauvegarde</h3>
-      <p class="field-hint" style="margin:0">Le serveur réalise une sauvegarde automatique chaque jour (14 dernières conservées). Téléchargez aussi régulièrement une copie sur votre ordinateur : base de données et photos dans un seul fichier.</p>
-      <a class="btn btn-primary" href="/api/backup" download>Télécharger une sauvegarde</a>
-      <p class="field-hint" style="margin:0">Restauration : voir la section « Sauvegarde et restauration » du fichier LISEZMOI / README.</p>
+      <p class="field-hint" style="margin:0">Un seul fichier .zip avec toutes vos fiches (archives et notes comprises) et toutes les photos. Conservez-le hors de l’application : ordinateur, clé USB, iCloud Drive…</p>
+      <button type="button" class="btn btn-primary" data-act="backup">Télécharger une sauvegarde</button>
+      <button type="button" class="btn btn-secondary" data-act="restore-pick">Restaurer depuis une sauvegarde…</button>
+      <input type="file" id="restore-input" accept=".zip,application/zip" hidden>
+      <p class="field-hint" id="backup-status" role="status" style="margin:0">La restauration remet les fiches et photos du fichier dans leur état sauvegardé. Les fiches encodées depuis sont conservées. Aucun doublon n’est créé.</p>
     </section>
     <section class="card"><h3>Fond de carte</h3>
       <div class="seg" role="radiogroup" aria-label="Fond de carte">
@@ -39,13 +44,28 @@ export async function openSettings() {
     <section class="card"><h3>Archives (${archives.length})</h3>
       ${archives.length ? archives.map((a) => `<div class="arch"><span><b>${a.kind === 'vente' ? euro(a.price) : `${euro(a.rent)}/mois HC`}</b> · ${a.kind === 'vente' ? 'vendu' : 'loué'} le ${date(a.tx_date)}<br>
         <small>${esc(a.street)} ${esc(a.number || '')}${a.label ? ` · ${esc(a.label)}` : ''}, ${esc(a.postal_code)} ${esc(a.localite)}</small></span>
-        <button type="button" class="btn btn-secondary" data-restore="${a.id}">Restaurer</button></div>`).join('') : '<p class="field-hint" style="margin:0">Aucune référence archivée.</p>'}
+        <span class="arch-actions"><button type="button" class="btn btn-secondary" data-restore="${a.id}">Restaurer</button>
+        <button type="button" class="btn btn-ghost btn-danger-text" data-delete="${a.id}">Supprimer définitivement</button></span></div>`).join('') : '<p class="field-hint" style="margin:0">Aucune référence archivée.</p>'}
     </section>
     <section class="card"><h3>Session</h3>
+      <form id="pw-form" class="pw-change">
+        <label class="field"><span class="field-label">Nouveau mot de passe <span class="opt">(10 caractères minimum)</span></span>
+          <input name="pw" type="password" autocomplete="new-password" minlength="10" required></label>
+        <button type="submit" class="btn btn-secondary">Changer mon mot de passe</button>
+      </form>
       <button type="button" class="btn btn-secondary" data-act="logout">Se déconnecter de cet appareil</button>
       <p class="field-hint" style="margin:0">${esc(store.config.appName)} · ${esc(store.config.tagline)}</p>
     </section>
   </div>`;
+  $('#pw-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const pw = e.target.pw.value;
+    if (pw.length < 10) return toast('Choisissez au moins 10 caractères.', { type: 'err' });
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error) return toast(error.code === 'same_password' ? 'C’est déjà votre mot de passe actuel.' : error.code === 'weak_password' ? 'Mot de passe trop faible.' : errMsg(error), { type: 'err' });
+    e.target.reset();
+    toast('Mot de passe modifié', { type: 'ok' });
+  };
   el.onclick = async (e) => {
     if (e.target === el) return close();
     const b = e.target.closest('button');
@@ -53,12 +73,46 @@ export async function openSettings() {
     if (b.dataset.act === 'close') close();
     else if (b.dataset.base) { setBasemap(b.dataset.base); openSettings(); }
     else if (b.dataset.restore) {
-      await api(`/transactions/${b.dataset.restore}/restore`, { method: 'POST' });
+      if (!await guard(() => api(`/transactions/${b.dataset.restore}/restore`, { method: 'POST' }))) return;
       toast('Référence restaurée', { type: 'ok' });
+      await handlers.reload(); openSettings();
+    } else if (b.dataset.delete) {
+      if (!confirm('Supprimer définitivement cette référence et sa photo ? Cette action est irréversible (pensez à télécharger une sauvegarde avant).')) return;
+      await guard(() => api(`/transactions/${b.dataset.delete}/delete`, { method: 'POST' }));
+      toast('Référence supprimée définitivement', { type: 'ok' });
+      await handlers.reload(); openSettings();
+    } else if (b.dataset.act === 'backup') {
+      const st = $('#backup-status');
+      b.disabled = true;
+      try {
+        const r = await createBackup((m) => { st.textContent = m; });
+        download(r.blob, r.filename);
+        st.textContent = `Sauvegarde prête : ${r.counts.transactions} transactions, ${r.counts.photos} photos (${r.filename}).`;
+        toast('Sauvegarde téléchargée', { type: 'ok' });
+      } catch (err) { st.textContent = errMsg(err); toast(errMsg(err), { type: 'err' }); }
+      b.disabled = false;
+    } else if (b.dataset.act === 'restore-pick') {
+      const input = $('#restore-input');
+      input.onchange = async () => {
+        const file = input.files[0];
+        if (!file) return;
+        const st = $('#backup-status');
+        try {
+          const r = await restoreBackup(file, (m) => { st.textContent = m; });
+          toast(`Restauration terminée : ${r.counts.transactions} transactions, ${r.counts.photos - r.missingPhotos} photos`, { type: 'ok', duration: 6000 });
+          await handlers.reload(); openSettings();
+        } catch (err) { st.textContent = errMsg(err); toast(errMsg(err), { type: 'err' }); }
+      };
+      input.click();
+    } else if (b.dataset.act === 'demo-load') {
+      b.disabled = true; b.textContent = 'Chargement…';
+      const r = await guard(() => api('/demo/load', { method: 'POST' }));
+      if (r) toast(`${r.loaded} transactions fictives ajoutées`, { type: 'ok' });
       await handlers.reload(); openSettings();
     } else if (b.dataset.act === 'demo-remove') {
       if (!confirm('Retirer toutes les données de démonstration fictives ?')) return;
-      const r = await api('/demo/remove', { method: 'POST' });
+      const r = await guard(() => api('/demo/remove', { method: 'POST' }));
+      if (!r) return;
       toast(`${r.removed} transactions fictives retirées`, { type: 'ok' });
       await handlers.reload(); openSettings();
     } else if (b.dataset.act === 'logout') {
@@ -66,6 +120,11 @@ export async function openSettings() {
       location.reload();
     }
   };
+}
+
+const errMsg = (e) => (e instanceof NetworkError ? 'Connexion impossible. Vérifiez le réseau puis réessayez.' : e.message || 'Opération impossible.');
+async function guard(fn) {
+  try { return await fn(); } catch (e) { toast(errMsg(e), { type: 'err' }); return null; }
 }
 
 function close() { $('#settings').hidden = true; $('#settings').innerHTML = ''; }

@@ -4,25 +4,20 @@
   "private": true,
   "description": "Application privée : mes ventes et locations à la carte",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node --watch server/index.js",
-    "setup": "node scripts/set-password.js",
-    "set-password": "node scripts/set-password.js",
-    "demo:load": "node scripts/demo.js load",
-    "demo:remove": "node scripts/demo.js remove",
-    "backup": "node scripts/backup.js",
-    "restore": "node scripts/restore.js",
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
     "build:gazetteer": "node scripts/build-gazetteer.mjs",
     "build:icons": "node scripts/build-icons.mjs",
-    "test:e2e": "node tests/parcours.mjs"
+    "test:e2e": "node tests/parcours.mjs",
+    "test:securite": "node tests/securite.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
-    "better-sqlite3": "^12.0.0",
-    "express": "^5.1.0",
-    "leaflet": "^1.9.4",
-    "tar": "^7.4.3"
+    "@supabase/supabase-js": "2.120.0",
+    "leaflet": "^1.9.4"
   }
 }

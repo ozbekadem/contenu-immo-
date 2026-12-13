@@ -25,10 +25,6 @@ function showLogin(s = {}) {
   $('#login').hidden = false;
   const form = $('#login-form');
   const err = $('#login-error');
-  if (s.accountConfigured === false) {
-    err.textContent = 'Aucun compte n’est encore configuré sur ce serveur. Lancez « npm run setup » sur l’ordinateur qui l’héberge.';
-    err.hidden = false;
-  }
   form.querySelector('.pw-toggle').onclick = (e) => {
     const i = form.password;
     i.type = i.type === 'password' ? 'text' : 'password';
@@ -40,7 +36,7 @@ function showLogin(s = {}) {
     const btn = form.querySelector('[type=submit]');
     btn.disabled = true; btn.textContent = 'Connexion…';
     try {
-      await api('/login', { method: 'POST', body: { username: form.username.value, password: form.password.value } });
+      await api('/login', { method: 'POST', body: { email: form.email.value, password: form.password.value } });
       location.reload();
     } catch (ex) {
       err.textContent = ex instanceof NetworkError ? 'Serveur injoignable. Vérifiez votre connexion.' : ex.message;
@@ -48,7 +44,7 @@ function showLogin(s = {}) {
       btn.disabled = false; btn.textContent = 'Se connecter';
     }
   };
-  form.username.focus();
+  form.email.focus();
 }
 
 setUnauthorizedHandler(() => {

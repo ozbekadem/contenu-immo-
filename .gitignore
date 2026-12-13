@@ -1,5 +1,10 @@
 node_modules/
-data/
+dist/
 *.log
 .env
+.env.*
 tests/screenshots/
+public/js/config.js
+supabase/.temp/
+supabase/.branches/
+!.env.example

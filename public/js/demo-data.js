@@ -1,14 +1,7 @@
 // Données de démonstration ENTIÈREMENT FICTIVES (rues, prix, dates inventés).
-// Elles sont marquées is_demo = 1 et se retirent en un clic (Réglages) ou via « npm run demo:remove ».
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { db } from './db.js';
-import { paths } from './config.js';
+// Marquées « Démo – fictif », elles se retirent en un clic dans Réglages.
 
-const id = () => crypto.randomUUID();
-
-const DEMO = [
+export const DEMO = [
   {
     address: { street: 'Rue Fictive des Tilleuls', number: '14', postal_code: '6200', localite: 'Châtelineau', commune: 'Châtelet', commune_ins: '52012', lat: 50.4255, lng: 4.5060 },
     units: [{ label: null, property_type: 'maison', bedrooms: 3, living_area: 145, land_area: 410, garden: 1, terrace: 1, parking: 1,
@@ -44,48 +37,3 @@ const DEMO = [
       transactions: [{ kind: 'vente', tx_date: '2023-06-20', price: 85000, condition: null, notes: null }] }],
   },
 ];
-
-export function loadDemo() {
-  const ts = new Date().toISOString();
-  let n = 0;
-  db.transaction(() => {
-    for (const d of DEMO) {
-      const aid = id();
-      db.prepare(`INSERT INTO addresses (id, street, number, postal_code, localite, commune, commune_ins, lat, lng, position_source, is_demo, created_at, updated_at)
-        VALUES (@id, @street, @number, @postal_code, @localite, @commune, @commune_ins, @lat, @lng, 'manuel', 1, @ts, @ts)`).run({ ...d.address, id: aid, ts });
-      for (const u of d.units) {
-        const uid = id();
-        db.prepare(`INSERT INTO units (id, address_id, label, property_type, bedrooms, living_area, land_area, garden, terrace, parking, is_demo, created_at, updated_at)
-          VALUES (@id, @aid, @label, @property_type, @bedrooms, @living_area, @land_area, @garden, @terrace, @parking, 1, @ts, @ts)`).run({ ...u, id: uid, aid, ts });
-        for (const t of u.transactions) {
-          db.prepare(`INSERT INTO transactions (id, unit_id, kind, tx_date, price, asking_price, rent, charges, asking_rent, condition, peb, notes, is_demo, created_at, updated_at)
-            VALUES (@id, @uid, @kind, @tx_date, @price, @asking_price, @rent, @charges, @asking_rent, @condition, @peb, @notes, 1, @ts, @ts)`)
-            .run({ price: null, asking_price: null, rent: null, charges: null, asking_rent: null, condition: null, peb: null, notes: null, ...t, id: id(), uid, ts });
-          n++;
-        }
-      }
-    }
-  })();
-  return n;
-}
-
-export function removeDemo() {
-  let removed = 0;
-  db.transaction(() => {
-    const photos = db.prepare('SELECT photo_id FROM transactions WHERE is_demo = 1 AND photo_id IS NOT NULL').all().map((r) => r.photo_id);
-    removed = db.prepare('DELETE FROM transactions WHERE is_demo = 1').run().changes;
-    db.prepare('DELETE FROM units WHERE is_demo = 1 AND id NOT IN (SELECT unit_id FROM transactions)').run();
-    db.prepare('DELETE FROM addresses WHERE is_demo = 1 AND id NOT IN (SELECT address_id FROM units)').run();
-    for (const p of photos) {
-      if (!db.prepare('SELECT 1 FROM transactions WHERE photo_id = ?').get(p)) {
-        db.prepare('DELETE FROM photos WHERE id = ?').run(p);
-        fs.rmSync(path.join(paths.photos, p), { force: true });
-      }
-    }
-  })();
-  return removed;
-}
-
-export function hasDemo() {
-  return Boolean(db.prepare('SELECT 1 FROM transactions WHERE is_demo = 1 LIMIT 1').get());
-}
