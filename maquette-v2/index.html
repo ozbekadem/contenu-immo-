@@ -462,12 +462,12 @@ textarea.note:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-100
 </style>
 </head>
 <body>
-<div class="stage vive" id="stage">
+<div class="stage th-corail" id="stage">
   <div class="bar">
     <b>Prospect'Immo V2</b><span>Maquette interactive · données fictives</span>
     <span class="sp"></span>
     <div class="seg" role="group" aria-label="Design">
-      <button data-th="vive" class="on">1 · Océan</button>
+      <button data-th="vive">1 · Océan</button>
       <button data-th="th-corail">2 · Corail</button>
       <button data-th="th-nuit">3 · Nuit</button>
       <button data-th="th-pop">4 · Pop</button>
@@ -866,7 +866,7 @@ document.getElementById('d-desk').onclick=()=>setDev(false);
 const TH=['vive','th-corail','th-nuit','th-pop','sobre'];
 const setTh=v=>{if(!TH.includes(v))v='vive';TH.forEach(t=>stage.classList.toggle(t,t===v));document.querySelectorAll('[data-th]').forEach(b=>b.classList.toggle('on',b.dataset.th===v));LS('theme',v)};
 document.querySelectorAll('[data-th]').forEach(b=>b.onclick=()=>setTh(b.dataset.th));
-setTh(q.get('theme')||LS('theme')||'vive');
+setTh(q.get('theme')||'th-corail');
 document.getElementById('d-phone').onclick=()=>setDev(true);
 if(q.get('dev')==='phone'||(!q.get('dev')&&LS('dev')==='phone'))setDev(true);
 if(location.hash.length>1&&VIEWS[location.hash.slice(1)])S.view=location.hash.slice(1);
