@@ -1,0 +1,52 @@
+# MODÈLE — NON ACTIVÉ. À copier dans .github/workflows/ du dépôt PRIVÉ de sauvegarde, uniquement après accord.
+# Sauvegarde de MyPinMap chaque nuit à 03 h 17, heure belge (été comme hiver) + veille « aucune sauvegarde ».
+name: Sauvegarde MyPinMap
+on:
+  schedule:
+    # GitHub planifie en UTC : 01:17 et 02:17 UTC couvrent 03:17 heure d'été et d'hiver ;
+    # le script ne travaille que lorsqu'il est 03 h à Bruxelles (--planifiee).
+    - cron: '17 1 * * *'
+    - cron: '17 2 * * *'
+    # Veille : si aucune sauvegarde réussie depuis 26 h, la tâche échoue → e-mail d'alerte de GitHub
+    - cron: '47 7 * * *'
+  workflow_dispatch: {}
+concurrency: { group: sauvegarde-mypinmap, cancel-in-progress: false }
+permissions: { contents: read }
+env:
+  MPM_URL: ${{ secrets.MPM_URL }}
+  MPM_APIKEY: ${{ secrets.MPM_APIKEY }}
+  MPM_JETON: ${{ secrets.MPM_JETON }}            # jeton du rôle mpm_backup : LECTURE SEULE
+  RESTIC_REPOSITORY: ${{ secrets.RESTIC_REPOSITORY }}
+  RESTIC_PASSWORD: ${{ secrets.RESTIC_PASSWORD }}  # clé de service (la clé de secours reste sur papier)
+  AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}       # clé Backblaze limitée au compartiment, sans contournement du verrou
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_KEY }}
+  RESTIC_VERSION: 0.18.1
+jobs:
+  sauvegarde:
+    if: github.event.schedule != '47 7 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Outils
+        run: |
+          curl -fsSL -o restic.bz2 https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2
+          bunzip2 restic.bz2 && chmod +x restic && sudo mv restic /usr/local/bin/
+          pip install --quiet boto3
+      - name: Sauvegarde chiffrée (incrémentale)
+        run: node backup/mpm-sauvegarde.mjs sauvegarder ${{ github.event_name == 'schedule' && '--planifiee' || '' }}
+  veille:
+    if: github.event.schedule == '47 7 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          curl -fsSL -o restic.bz2 https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2
+          bunzip2 restic.bz2 && chmod +x restic && sudo mv restic /usr/local/bin/
+      - name: Une sauvegarde a-t-elle réussi ces 26 dernières heures ?
+        run: node backup/mpm-sauvegarde.mjs veille

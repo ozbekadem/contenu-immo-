@@ -1,0 +1,47 @@
+# MODÈLE — NON ACTIVÉ. Test automatique de restauration INTÉGRALE, le 2 de chaque mois à 04 h 37 (heure belge, ± 1 h).
+# Un Supabase jetable est créé sur la machine de GitHub, la dernière version y est entièrement restaurée,
+# chaque fiche et chaque photo est comparée, puis tout est détruit. MyPinMap n'est jamais touché.
+name: Test de restauration MyPinMap
+on:
+  schedule:
+    - cron: '37 2 2 * *'
+  workflow_dispatch: {}
+concurrency: { group: sauvegarde-mypinmap, cancel-in-progress: false }
+permissions: { contents: read }
+env:
+  MPM_URL: ${{ secrets.MPM_URL }}
+  MPM_APIKEY: ${{ secrets.MPM_APIKEY }}
+  MPM_JETON: ${{ secrets.MPM_JETON }}
+  RESTIC_REPOSITORY: ${{ secrets.RESTIC_REPOSITORY }}
+  RESTIC_PASSWORD: ${{ secrets.RESTIC_PASSWORD }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.B2_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_KEY }}
+  RESTIC_VERSION: 0.18.1
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Libérer de la place (à 5 000 transactions, ≈ 2 × 10,5 Go sont nécessaires)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - name: Outils
+        run: |
+          curl -fsSL -o restic.bz2 https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_amd64.bz2
+          bunzip2 restic.bz2 && chmod +x restic && sudo mv restic /usr/local/bin/
+      - name: Environnement isolé et jetable (Supabase local, sans les migrations du projet)
+        run: |
+          mkdir -p isole/supabase && cp backup/isole-config.toml isole/supabase/config.toml
+          cd isole && npx --yes supabase@2 start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,realtime,postgres-meta,mailpit
+      - name: Restauration intégrale + vérification de chaque fiche et de chaque photo
+        run: |
+          node backup/mpm-sauvegarde.mjs test-restauration \
+            --base postgresql://postgres:postgres@127.0.0.1:55322/postgres --api http://127.0.0.1:55321 \
+            --cle-service "$(cd isole && npx --yes supabase@2 status -o json | jq -r .SECRET_KEY)"
+      - name: Contrôle de la structure du stockage (les données sont relues 1/30 chaque nuit)
+        run: restic check
+      - name: Destruction de l'environnement isolé
+        if: always()
+        run: cd isole && npx --yes supabase@2 stop --no-backup

@@ -342,6 +342,7 @@ export async function api(path, { method = 'GET', body, raw } = {}) {
       return geoCall(() => geo.geocode(a));
     }
     case 'GET /geo/reverse': return geoCall(() => geo.reverse(Number(q.get('lat')), Number(q.get('lng'))));
+    case 'GET /backup/status': { const { data } = await run(() => sb.rpc('backup_status')); return data; }
     case 'POST /demo/load': return { ok: true, loaded: await loadDemo() };
     case 'POST /demo/remove': return { ok: true, removed: await removeDemo() };
     default: break;

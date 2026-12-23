@@ -555,3 +555,28 @@ html.lb-open, html.lb-open body { overflow: hidden; }
 .date-event { margin-left: 8px; }
 .detail-kicker .tag-todo { margin-left: 6px; }
 @media (max-width: 480px) { .date-event { margin-left: 0; } }
+
+/* Phase 2 : carte « Sauvegardes » des Réglages */
+.bk-status { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; border-radius: 12px; padding: 12px 14px; background: var(--ok-soft); color: var(--ink); }
+.bk-status.err { background: var(--danger-soft); }
+.bk-status.warn { background: #FDF3DC; }
+.bk-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 13px; background: var(--ok); margin-top: 1px; }
+.bk-status.err .bk-dot { background: var(--danger); }
+.bk-status.warn .bk-dot { background: var(--accent); color: var(--ink); }
+.bk-status b { display: block; font-size: 15px; }
+.bk-status small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; line-height: 1.4; }
+.bk-warn { margin: 0; font-size: 13px; color: var(--accent-ink); background: #FDF3DC; border-radius: 10px; padding: 8px 10px; }
+.bk-planned { margin: 0 0 -6px; font-size: 13px; color: var(--muted); }
+.bk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bk-grid.planned { opacity: .75; }
+.bk-grid div { background: var(--paper); border-radius: 10px; padding: 8px 10px; font-size: 13px; color: var(--muted); }
+.bk-grid div b { display: block; color: var(--ink); font-size: 14px; }
+.bk-grid div.bad { background: var(--danger-soft); }
+.bk-vers { display: grid; gap: 4px; }
+.bk-vers div { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--paper); }
+.bk-vers span:last-child { color: var(--muted); text-align: right; }
+.bk-vers .bad, .bk-vers span.bad { color: var(--danger); font-weight: 600; }
+.bk-link { border: 0; background: none; color: var(--ink); font-weight: 700; text-decoration: underline; padding: 0; text-align: left; font-size: 14px; justify-self: start; cursor: pointer; min-height: 32px; }
+.bk-key { font-size: 13px; color: var(--text); background: var(--paper); border-radius: 10px; padding: 10px 12px; }
+.bk-key p, .bk-key ol { margin: 0 0 6px; } .bk-key ol { padding-left: 18px; }
+.bk-sep { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }

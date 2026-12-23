@@ -6,6 +6,7 @@ import { euro, date, esc } from './format.js';
 import { $, toast, icons } from './ui.js';
 import { setBasemap, getBasemap } from './map.js';
 import { installHtml, promptInstall } from './install.js';
+import { loadBackupStatus, backupCardHtml, bindBackupCard } from './autobackup.js';
 
 let handlers;
 export function initSettings(h) { handlers = h; }
@@ -15,7 +16,9 @@ export async function openSettings() {
   el.hidden = false;
   const s = store.stats || {};
   let archives = [];
+  const statusP = loadBackupStatus();
   try { archives = await api('/archives'); } catch { /* hors ligne */ }
+  const backupStatus = await statusP;
   el.innerHTML = `<div class="drawer-panel">
     <div class="drawer-head"><h2 id="settings-title">Réglages</h2><button type="button" class="icon-btn" data-act="close" aria-label="Fermer">${icons.x}</button></div>
     <section class="card"><h3>Mes données</h3>
@@ -28,8 +31,7 @@ export async function openSettings() {
       ${s.demo ? `<button type="button" class="btn btn-danger" data-act="demo-remove">Retirer les données de démonstration</button>
         <span class="field-hint">Supprime uniquement les ${s.demo} transactions fictives marquées « Démo ». Vos propres fiches ne sont pas touchées.</span>` : ''}
     </section>
-    <section class="card"><h3>Sauvegarde</h3>
-      <p class="field-hint" style="margin:0">Un seul fichier .zip avec toutes vos fiches (archives et notes comprises) et toutes les photos. Conservez-le hors de l’application : ordinateur, clé USB, iCloud Drive…</p>
+    <section class="card" id="bk-card">${backupCardHtml(backupStatus)}
       <button type="button" class="btn btn-primary" data-act="backup">Télécharger une sauvegarde</button>
       <button type="button" class="btn btn-secondary" data-act="restore-pick">Restaurer depuis une sauvegarde…</button>
       <input type="file" id="restore-input" accept=".zip,application/zip" hidden>
@@ -62,6 +64,7 @@ export async function openSettings() {
       <p class="field-hint" style="margin:0">${esc(store.config.appName)} · ${esc(store.config.tagline)}</p>
     </section>
   </div>`;
+  bindBackupCard($('#bk-card'));
   $('#pw-form').onsubmit = async (e) => {
     e.preventDefault();
     const pw = e.target.pw.value;

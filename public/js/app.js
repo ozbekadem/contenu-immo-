@@ -8,6 +8,7 @@ import { renderList, renderContext, renderActiveFilters, renderFiltersPanel, ini
 import { initSheet, setResults, renderDetail, renderUnitChooser, hideSheet, invalidateDetail } from './sheet.js';
 import { initEditor, openEditor, editorOpen } from './editor.js';
 import { initSettings, openSettings } from './settings.js';
+import { loadBackupStatus, backupAlertText } from './autobackup.js';
 
 let results = [];
 let groups = [];
@@ -129,6 +130,11 @@ async function startApp() {
   const sel = store.state.selected;
   if (sel?.unitId) select(sel, { reveal: false, restoring: true });
   else if (sel?.addressId) onMarker(sel.addressId);
+  // Sauvegarde automatique en échec ou en retard : prévenir dès l'ouverture (rien si elle n'est pas activée)
+  loadBackupStatus().then((st) => {
+    const msg = backupAlertText(st);
+    if (msg) toast(msg, { type: 'err', action: 'Voir', onAction: openSettings, duration: 15000 });
+  });
 }
 
 async function reload() {

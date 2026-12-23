@@ -11,3 +11,4 @@ supabase/.branches/
 scripts/video-demo/frames/
 scripts/video-demo/frames.txt
 *.mp4
+__pycache__/
