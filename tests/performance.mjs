@@ -179,7 +179,7 @@ async function profile(name, { mobile, cpu, net }) {
   if (mobile && (await page.getAttribute('#results', 'data-state')) === 'peek') await page.click('#results-head');
   await page.waitForTimeout(400);
   const tS = Date.now(); await page.click('#results-list .ref >> nth=0');
-  await page.waitForSelector('#sheet:not([hidden]) .price, #sheet[data-open] .price, #sheet .big-price', { timeout: 20000 }).catch(() => {});
+  await page.waitForSelector('#sheet:not([hidden]) .detail-price, #sheet:not([hidden]) .price, #sheet[data-open] .price, #sheet .big-price', { timeout: 20000 }).catch(() => {});
   await page.waitForFunction(() => !document.querySelector('#sheet-body .skeleton'), null, { timeout: 20000 }).catch(() => {});
   r['Ouverture d’une fiche (historique compris)'] = Date.now() - tS;
   r['Fermeture de la fiche'] = await timed(page, () => document.querySelector('#sheet-close').click());
