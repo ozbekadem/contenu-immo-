@@ -4,9 +4,9 @@ export type ChoixTheme = 'auto' | 'clair' | 'sombre'
 export type Palette = 'indigo' | 'lagon' | 'corail'
 
 export const PALETTES: { code: Palette; libelle: string; couleurs: [string, string] }[] = [
+  { code: 'corail', libelle: 'Corail', couleurs: ['#f2553f', '#0f4c5c'] },
   { code: 'indigo', libelle: 'Indigo', couleurs: ['#4f46e5', '#8b5cf6'] },
   { code: 'lagon', libelle: 'Lagon', couleurs: ['#0d9488', '#0ea5e9'] },
-  { code: 'corail', libelle: 'Corail', couleurs: ['#e8505b', '#f59e0b'] },
 ]
 
 const CLE_THEME = 'linkimmo.theme'
@@ -37,7 +37,7 @@ function appliquer(choix: ChoixTheme, palette: Palette) {
   const sombre = choix === 'sombre' || (choix === 'auto' && systemeSombre)
   html.classList.toggle('dark', sombre)
   html.dataset.palette = palette
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', sombre ? '#0B0F1C' : '#F4F5FA')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', sombre ? '#0B0F1C' : '#F7F8FA')
 }
 
 interface Ctx {
@@ -47,11 +47,11 @@ interface Ctx {
   setPalette: (p: Palette) => void
 }
 
-const Contexte = createContext<Ctx>({ theme: 'auto', setTheme: () => {}, palette: 'indigo', setPalette: () => {} })
+const Contexte = createContext<Ctx>({ theme: 'auto', setTheme: () => {}, palette: 'corail', setPalette: () => {} })
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ChoixTheme>(() => lire(CLE_THEME, ['auto', 'clair', 'sombre'], 'auto'))
-  const [palette, setPaletteState] = useState<Palette>(() => lire(CLE_PALETTE, ['indigo', 'lagon', 'corail'], 'indigo'))
+  const [palette, setPaletteState] = useState<Palette>(() => lire(CLE_PALETTE, ['indigo', 'lagon', 'corail'], 'corail'))
 
   useEffect(() => {
     appliquer(theme, palette)

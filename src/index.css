@@ -1,10 +1,10 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource-variable/inter';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
   /* Couleur principale (dépend de la palette choisie, voir plus bas) */
   --color-primaire: var(--primaire);
@@ -21,15 +21,23 @@
   --color-doux: var(--doux);
 
   /* Catégories de prospection */
-  --color-portefeuille: #2f6bff;
-  --color-annonce: #ff7a1a;
-  --color-maison-vide: #9b51e0;
+  --color-portefeuille: #2f6fde;
+  --color-annonce: #ff8a3d;
+  --color-maison-vide: #0e9aa7;
+
+  /* V2 · les deux activités et la barre latérale (charte Corail) */
+  --color-achat: #1a9e8f;
+  --color-achat-doux: #e3f5f2;
+  --color-mandat: #2f6fde;
+  --color-mandat-doux: #e5edfd;
+  --color-ambre: #ffb648;
+  --color-nuit: #0f4c5c;
 
   /* Couleurs de suivi */
   --color-suivi-vert: #16b364;
   --color-suivi-jaune: #eab308;
-  --color-suivi-orange: #f97316;
-  --color-suivi-rouge: #ef4444;
+  --color-suivi-orange: #f59e0b;
+  --color-suivi-rouge: #e5484d;
   --color-suivi-gris: #94a3b8;
 
   /* Température */
@@ -69,7 +77,6 @@
 }
 
 /* ——— Palettes ——— */
-:root,
 [data-palette='indigo'] {
   --primaire: #4f46e5;
   --primaire-2: #8b5cf6;
@@ -82,21 +89,23 @@
   --primaire-doux: #e6f7f5;
   --primaire-texte: #0f766e;
 }
+/* Corail : palette de la V2, utilisée par défaut */
+:root,
 [data-palette='corail'] {
-  --primaire: #e8505b;
-  --primaire-2: #f59e0b;
-  --primaire-doux: #fff0ee;
-  --primaire-texte: #b4232f;
+  --primaire: #f2553f;
+  --primaire-2: #f2553f;
+  --primaire-doux: #ffede9;
+  --primaire-texte: #c2321f;
 }
 
 /* ——— Mode clair ——— */
 :root {
-  --fond: #f4f5fa;
+  --fond: #f7f8fa;
   --surface: #ffffff;
-  --surface-2: #eef0f5;
-  --bord: #e5e7ef;
-  --texte: #111827;
-  --doux: #6b7280;
+  --surface-2: #f0f2f5;
+  --bord: #e6e8ee;
+  --texte: #172033;
+  --doux: #667085;
   /* Graphiques : paire validée (lisible par les daltoniens), indépendante de la couleur de l'application */
   --viz-1: #2a78d6;
   --viz-2: #eb6834;
@@ -131,9 +140,9 @@ body {
   font-feature-settings: 'ss01', 'cv11';
 }
 
-/* Dégradé de la couleur principale (boutons, en-têtes) */
+/* Couleur principale des boutons et en-têtes (V2 : aplat, sans dégradé) */
 .degrade {
-  background-image: linear-gradient(135deg, var(--primaire) 0%, var(--primaire-2) 100%);
+  background-color: var(--primaire);
 }
 
 .presse {

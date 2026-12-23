@@ -29,7 +29,7 @@ export const GUIDES: GuideEcran[] = [
   },
   {
     chemin: '/',
-    titre: 'Aujourd’hui',
+    titre: 'Accueil',
     resume: 'Votre liste de la journée : qui appeler, dans quel ordre, et vos rendez-vous.',
     etapes: [
       'Les couleurs indiquent l’urgence : rouge = en retard, orange = aujourd’hui, jaune = bientôt, vert = tout va bien.',
@@ -50,9 +50,35 @@ export const GUIDES: GuideEcran[] = [
     ],
   },
   {
+    chemin: '/a-acheter',
+    titre: 'À acheter',
+    resume: 'Les maisons que vous voulez acheter : annonces et maisons vides, avec visites et offres.',
+    etapes: [
+      'Choisissez « Annonces » ou « Maisons vides » en haut.',
+      'Appuyez sur une maison pour voir sa fiche, ses photos et vos offres.',
+      '« Tournée » : cochez des adresses, elles se relient sur la carte, puis lancez l’itinéraire dans Google Maps.',
+    ],
+  },
+  {
+    chemin: '/mandats',
+    titre: 'Mandats',
+    resume: 'Les propriétaires à convaincre de vous confier la vente : annonces, maisons vides et anciens clients.',
+    etapes: [
+      'Choisissez « Annonces », « Maisons vides » ou « Portefeuille » en haut.',
+      'Appuyez sur une piste pour voir sa fiche, le propriétaire et la prochaine relance.',
+      '« Tournée » : cochez des adresses, elles se relient sur la carte, puis lancez l’itinéraire dans Google Maps.',
+    ],
+  },
+  {
+    chemin: '/carte',
+    titre: 'Carte',
+    resume: 'Toutes vos maisons sur la carte, ou en liste.',
+    etapes: ['Appuyez sur une épingle pour ouvrir la fiche.', '« Autour de moi » trie les maisons de la plus proche à la plus éloignée.'],
+  },
+  {
     chemin: '/prospection',
-    titre: 'Prospection',
-    resume: 'Toutes vos pistes : annonces et affiches, maisons vides, portefeuille.',
+    titre: 'Toutes les pistes',
+    resume: 'Toutes vos pistes ensemble (achats et mandats) : annonces et affiches, maisons vides, portefeuille.',
     etapes: [
       'Choisissez une catégorie en haut pour filtrer les pistes.',
       'Appuyez sur une piste pour voir sa fiche, ses photos et les infos publiques du bien.',
@@ -182,9 +208,9 @@ export const GUIDES: GuideEcran[] = [
     ],
   },
   {
-    chemin: '/plus',
-    titre: 'Plus',
-    resume: 'Tous les autres écrans de l’application.',
+    chemin: '/outils',
+    titre: 'Outils',
+    resume: 'Tous les autres écrans de l’application (contacts, biens, argumentaires, marché, sauvegardes, paramètres…).',
     etapes: ['Appuyez sur un écran pour l’ouvrir. La flèche en haut à gauche vous ramène ici.'],
   },
   {
@@ -223,8 +249,8 @@ export const QUESTIONS: Question[] = [
   },
   {
     q: 'Comment installer l’application sur mon téléphone ?',
-    r: 'Ouvrez Plus → « Installer l’application » et suivez les étapes pour iPhone ou Android. Ensuite, ouvrez toujours Prospect’Immo depuis son icône.',
-    ecrans: ['/plus', '/installer'],
+    r: 'Ouvrez Outils (la clé en haut à droite) → « Installer l’application » et suivez les étapes pour iPhone ou Android. Ensuite, ouvrez toujours Prospect’Immo depuis son icône.',
+    ecrans: ['/outils', '/installer'],
   },
   {
     q: 'Que veulent dire les couleurs ?',

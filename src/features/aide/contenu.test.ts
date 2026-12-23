@@ -3,7 +3,7 @@ import { guidePour, questionsPour } from './contenu'
 
 describe('aide', () => {
   it('choisit le guide le plus précis pour chaque écran', () => {
-    expect(guidePour('/')?.titre).toBe('Aujourd’hui')
+    expect(guidePour('/')?.titre).toBe('Accueil')
     expect(guidePour('/contacts')?.titre).toBe('Contacts')
     expect(guidePour('/contacts/abc')?.titre).toBe('Fiche contact')
     expect(guidePour('/pistes/xyz')?.titre).toBe('Fiche d’une piste')

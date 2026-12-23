@@ -58,11 +58,12 @@ function BienLigne({ v, distance }: { v: BienVue; distance: number | null }) {
 }
 
 /** Biens : une fiche par maison (photos, pistes, propriétaires, documents), en liste ou sur la carte. */
-export default function BiensPage() {
+export default function BiensPage({ carte = false }: { carte?: boolean } = {}) {
   const liste = useBiens()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const vueCarte = params.get('vue') === 'carte'
+  // Onglet « Carte » (V2) : la carte s'ouvre d'abord ; « Biens » (Outils) : la liste.
+  const vueCarte = params.has('vue') ? params.get('vue') === 'carte' : carte
   const [filtre, setFiltre] = useState<Filtre>('tous')
   const [requete, setRequete] = useState('')
   const requeteDiff = useDeferredValue(requete)
@@ -115,7 +116,7 @@ export default function BiensPage() {
 
   return (
     <>
-      <PageHeader titre="Biens" sousTitre={liste ? `${liste.length} bien${liste.length > 1 ? 's' : ''} repéré${liste.length > 1 ? 's' : ''}` : 'Chargement…'} />
+      <PageHeader titre={carte ? 'Carte' : 'Biens'} sousTitre={liste ? `${liste.length} bien${liste.length > 1 ? 's' : ''} repéré${liste.length > 1 ? 's' : ''}` : 'Chargement…'} />
 
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Affichage">
         {[
@@ -127,7 +128,7 @@ export default function BiensPage() {
             type="button"
             role="tab"
             aria-selected={vueCarte === carte}
-            onClick={() => setParams(carte ? { vue: 'carte' } : {}, { replace: true })}
+            onClick={() => setParams({ vue: carte ? 'carte' : 'liste' }, { replace: true })}
             className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold transition ${vueCarte === carte ? 'bg-surface text-primaire-texte shadow-carte' : 'text-doux'}`}
           >
             <Icone className="size-4" aria-hidden /> {libelle}
@@ -169,7 +170,7 @@ export default function BiensPage() {
       <div className="mt-2">
         {liste && liste.length === 0 ? (
           <EmptyState icone={Building2} titre="Aucun bien pour l’instant">
-            Chaque repérage (affiche, annonce, maison vide) crée la fiche du bien. Touchez « Repérer » pour commencer.
+            Chaque repérage (affiche, annonce, maison vide) crée la fiche du bien. Touchez « + Ajouter » pour commencer.
           </EmptyState>
         ) : vueCarte ? (
           <>

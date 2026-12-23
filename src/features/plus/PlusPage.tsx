@@ -4,19 +4,18 @@ import { MODULES } from '@/app/navigation'
 import { PageHeader } from '@/components/ui/PageHeader'
 
 const TEINTES = [
-  'bg-[#e0e7ff] text-[#4338ca]',
-  'bg-[#dcfce7] text-[#15803d]',
-  'bg-[#fce7f3] text-[#be185d]',
-  'bg-[#ffedd5] text-[#c2410c]',
-  'bg-[#e0f2fe] text-[#0369a1]',
-  'bg-[#f3e8ff] text-[#7e22ce]',
-  'bg-[#f1f5f9] text-[#334155]',
+  'bg-[#ffede9] text-[#c2321f]',
+  'bg-[#e3f5f2] text-[#12786d]',
+  'bg-[#e5edfd] text-[#2f6fde]',
+  'bg-[#fff3df] text-[#b26a00]',
+  'bg-[#e1f1f4] text-[#0f4c5c]',
+  'bg-[#f0f2f5] text-[#344054]',
 ]
 
 export default function PlusPage() {
   return (
     <>
-      <PageHeader titre="Plus" />
+      <PageHeader titre="Outils" />
       <ul className="overflow-hidden rounded-3xl bg-surface py-1 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord">
         {MODULES.map(({ chemin, libelle, description, icone: Icone }, i) => (
           <li key={chemin} className="relative after:absolute after:bottom-0 after:left-[72px] after:right-4 after:h-px after:bg-bord/70 last:after:hidden">

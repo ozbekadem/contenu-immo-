@@ -1,5 +1,5 @@
-import { Camera } from 'lucide-react'
-import { Suspense, useEffect } from 'react'
+import { ChevronsLeft, ChevronsRight, Plus, Wrench } from 'lucide-react'
+import { Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { IndicateurSync } from '@/components/IndicateurSync'
 import { BoutonAide } from '@/features/aide/Aide'
@@ -9,25 +9,46 @@ import { mettreAJourPastille } from '@/services/notifications'
 import { MODULES, ONGLETS } from './navigation'
 import logo from '@/assets/logo.svg'
 
-function Logo() {
+function Logo({ sombre = false, reduit = false }: { sombre?: boolean; reduit?: boolean }) {
   return (
-    <Link to="/" className="flex items-center gap-2.5">
-      <img src={logo} alt="" className="size-9 rounded-xl shadow-primaire" />
-      <span className="text-lg font-extrabold tracking-tight">
-        Prospect<span className="text-primaire">’Immo</span>
-      </span>
+    <Link to="/" className="flex items-center gap-2.5" aria-label="Prospect’Immo, accueil">
+      <img src={logo} alt="" className="size-9 rounded-xl" />
+      {!reduit && (
+        <span className={`text-lg font-extrabold tracking-tight ${sombre ? 'text-white' : ''}`}>
+          Prospect<span className={sombre ? 'text-ambre' : 'text-primaire'}>’Immo</span>
+        </span>
+      )}
     </Link>
   )
 }
 
-function BoutonReperer({ className = '' }: { className?: string }) {
+/** « + Ajouter » : la capture rapide (photo, GPS, rien d'obligatoire). */
+function BoutonAjouter({ className = '', reduit = false }: { className?: string; reduit?: boolean }) {
   return (
-    <Link to="/reperer" className={`degrade presse flex items-center justify-center gap-2 font-bold text-white shadow-primaire ${className}`}>
-      <Camera className="size-5" strokeWidth={2.4} aria-hidden />
-      <span>Repérer</span>
+    <Link
+      to="/reperer"
+      aria-label="Ajouter une maison"
+      className={`presse flex items-center justify-center gap-2 font-extrabold ${className}`}
+    >
+      <Plus className="size-5" strokeWidth={2.8} aria-hidden />
+      {!reduit && <span>Ajouter</span>}
     </Link>
   )
 }
+
+const CLE_BARRE = 'v2.barreReduite'
+function lireBarreReduite() {
+  try {
+    return localStorage.getItem(CLE_BARRE) === '1'
+  } catch {
+    return false
+  }
+}
+
+const lienBarre = (reduit: boolean) => ({ isActive }: { isActive: boolean }) =>
+  `flex items-center gap-3 rounded-2xl text-sm font-semibold transition-colors ${reduit ? 'size-11 justify-center' : 'px-3.5 py-2.5'} ${
+    isActive ? 'bg-white text-nuit shadow-carte' : 'text-white/75 hover:bg-white/10 hover:text-white'
+  }`
 
 /** Bandeau de la version de démonstration en ligne. */
 function BandeauApercu() {
@@ -53,35 +74,62 @@ export function Layout() {
   // Capture terrain et formulaires : pas d'onglets ni de bouton flottant (place pour le bouton « Enregistrer »).
   const pleinEcran = pathname.startsWith('/reperer') || pathname.startsWith('/session') || pathname === '/communication/nouvelle' || /\/(nouveau|modifier)$/.test(pathname)
 
+  const [reduite, setReduite] = useState(lireBarreReduite)
+  const basculer = () =>
+    setReduite((r) => {
+      try {
+        localStorage.setItem(CLE_BARRE, r ? '0' : '1')
+      } catch {
+        /* stockage indisponible */
+      }
+      return !r
+    })
+
   return (
     <div className="flex min-h-dvh">
-      {/* Barre latérale : tablette paysage et ordinateur */}
-      <aside className="sticky top-0 hidden h-dvh w-72 shrink-0 flex-col gap-6 bg-surface px-5 py-6 shadow-carte lg:flex dark:shadow-none dark:ring-1 dark:ring-bord">
-        <div className="flex items-center justify-between">
-          <Logo />
+      {/* Barre latérale (tablette paysage et ordinateur) : repliable, le choix est mémorisé */}
+      <aside
+        className={`sticky top-3 m-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col gap-5 overflow-y-auto rounded-[24px] bg-nuit py-5 text-white shadow-flottant transition-[width] duration-200 lg:flex ${
+          reduite ? 'w-[76px] items-center px-2.5' : 'w-64 px-4'
+        }`}
+      >
+        <div className={`flex items-center ${reduite ? 'flex-col gap-3' : 'justify-between'}`}>
+          <Logo sombre reduit={reduite} />
           <IndicateurSync />
         </div>
-        <BoutonReperer className="h-12 rounded-2xl" />
+        <BoutonAjouter reduit={reduite} className={`h-12 shrink-0 rounded-full bg-ambre text-[#3a2600] shadow-carte ${reduite ? 'w-12' : 'w-full'}`} />
         <nav className="flex flex-col gap-1" aria-label="Navigation principale">
-          {[...ONGLETS.filter((o) => o.chemin !== '/plus'), ...MODULES].map(({ chemin, libelle, icone: Icone }) => (
-            <NavLink
-              key={chemin}
-              to={chemin}
-              end={chemin === '/'}
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
-                  isActive ? 'bg-primaire-doux text-primaire-texte' : 'text-doux hover:bg-surface-2 hover:text-texte'
-                }`
-              }
-            >
-              <Icone className="size-5" aria-hidden />
-              {libelle}
+          {ONGLETS.map(({ chemin, libelle, icone: Icone }) => (
+            <NavLink key={chemin} to={chemin} end={chemin === '/'} className={lienBarre(reduite)} title={reduite ? libelle : undefined}>
+              <Icone className="size-5 shrink-0" aria-hidden />
+              {!reduite && libelle}
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto">
-          <BoutonAide variante="menu" />
+        <div className="flex flex-col gap-1">
+          {!reduite && <p className="px-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-white/45">Outils</p>}
+          {reduite ? (
+            <NavLink to="/outils" className={lienBarre(true)} title="Outils">
+              <Wrench className="size-5" aria-hidden />
+            </NavLink>
+          ) : (
+            MODULES.map(({ chemin, libelle, icone: Icone }) => (
+              <NavLink key={chemin} to={chemin} className={lienBarre(false)}>
+                <Icone className="size-[18px] shrink-0" aria-hidden />
+                <span className="truncate">{libelle}</span>
+              </NavLink>
+            ))
+          )}
         </div>
+        <button
+          type="button"
+          onClick={basculer}
+          className={`mt-auto flex items-center gap-2 rounded-2xl text-sm font-semibold text-white/70 hover:bg-white/10 hover:text-white ${reduite ? 'size-11 justify-center' : 'px-3.5 py-2.5'}`}
+          aria-label={reduite ? 'Déplier le menu' : 'Replier le menu'}
+        >
+          {reduite ? <ChevronsRight className="size-5" aria-hidden /> : <ChevronsLeft className="size-5" aria-hidden />}
+          {!reduite && 'Replier le menu'}
+        </button>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -94,6 +142,9 @@ export function Layout() {
             <div className="flex items-center gap-2">
               <IndicateurSync />
               <BoutonAide />
+              <Link to="/outils" aria-label="Outils" className="presse grid size-10 place-items-center rounded-full bg-surface text-texte shadow-carte">
+                <Wrench className="size-5" aria-hidden />
+              </Link>
             </div>
           </header>
         )}
@@ -112,7 +163,7 @@ export function Layout() {
 
         {!pleinEcran && (
           <>
-            <BoutonReperer className="fixed bottom-[calc(6.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-14 rounded-full px-6 text-base lg:hidden" />
+            <BoutonAjouter className="fixed bottom-[calc(6.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-14 rounded-[22px] bg-primaire px-5 text-base text-white shadow-primaire lg:hidden" />
 
             <nav
               aria-label="Onglets"
@@ -125,7 +176,7 @@ export function Layout() {
                   end={chemin === '/'}
                   className={({ isActive }) =>
                     `presse flex h-14 flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10.5px] font-bold transition-colors ${
-                      isActive ? 'bg-primaire-doux text-primaire-texte' : 'text-doux'
+                      isActive ? 'bg-nuit text-white' : 'text-doux'
                     }`
                   }
                 >

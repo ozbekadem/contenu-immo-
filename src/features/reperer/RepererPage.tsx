@@ -191,7 +191,7 @@ export default function RepererPage() {
   return (
     <div className="flex flex-col gap-4 pb-28">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold tracking-tight">Repérer</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight">Ajouter une maison</h1>
         <Link to="/" className="grid size-11 place-items-center rounded-full bg-surface shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord" aria-label="Fermer">
           <X className="size-5" />
         </Link>

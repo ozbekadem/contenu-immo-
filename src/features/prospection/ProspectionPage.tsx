@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useActivite } from '@/app/activite'
+import { objectifPiste, useActivite } from '@/app/activite'
+import type { Objectif } from '@/domain/achat'
 import { Briefcase, DoorOpen, List, LocateFixed, Route, Search, Signpost, X, type LucideIcon } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
@@ -87,9 +88,21 @@ function Portefeuille() {
   )
 }
 
-export default function ProspectionPage() {
+/** V2 : en-tête des deux activités (« À acheter » et « Mandats »). */
+const ACTIVITES: Record<Objectif, { titre: string; pistes: (n: number) => string }> = {
+  achat: { titre: 'À acheter', pistes: (n) => `${n} maison${n > 1 ? 's' : ''} à acheter en cours` },
+  mandat: { titre: 'Mandats', pistes: (n) => `${n} mandat${n > 1 ? 's' : ''} à obtenir en cours` },
+}
+
+/**
+ * Pistes de prospection. Sans `objectif` : toutes les pistes (menu Outils).
+ * Avec `objectif` : uniquement les maisons à acheter, ou uniquement les mandats à obtenir.
+ */
+export default function ProspectionPage({ objectif }: { objectif?: Objectif } = {}) {
   const [params, setParams] = useSearchParams()
-  const onglet = (params.get('categorie') as Onglet | null) ?? 'annonce'
+  const ongletDemande = (params.get('categorie') as Onglet | null) ?? 'annonce'
+  // Le portefeuille (anciens clients à recontacter) relève des mandats.
+  const onglet: Onglet = objectif === 'achat' && ongletDemande === 'portefeuille' ? 'annonce' : ongletDemande
   const vueTournee = params.get('vue') === 'tournee'
   const changerParams = (categorie: Onglet, tournee: boolean) =>
     setParams({ ...(categorie === 'annonce' ? {} : { categorie }), ...(tournee ? { vue: 'tournee' } : {}) }, { replace: true })
@@ -99,12 +112,18 @@ export default function ProspectionPage() {
   const [erreurGps, setErreurGps] = useState<string | null>(null)
   const [requete, setRequete] = useState('')
   const requeteDiff = useDeferredValue(requete)
-  const { liste, maintenant } = usePistes()
+  const { liste: toutes, maintenant } = usePistes()
+  const activite = useActivite()
+  const liste = useMemo(
+    () => (objectif && toutes ? toutes.filter((v) => objectifPiste(v.piste, activite) === objectif) : toutes),
+    [toutes, objectif, activite],
+  )
 
   const categorie = onglet === 'portefeuille' ? null : onglet
   const deCategorie = useMemo(() => (liste ?? []).filter((v) => v.piste.categorie === categorie), [liste, categorie])
-  const activite = useActivite()
-  const etapes = activite === 'agence' && onglet === 'annonce' ? ETAPES : ETAPES_ACHAT
+  const etapes = objectif ? (objectif === 'mandat' ? ETAPES : ETAPES_ACHAT) : activite === 'agence' && onglet === 'annonce' ? ETAPES : ETAPES_ACHAT
+  const onglets = objectif === 'achat' ? ONGLETS.filter((o) => o.code !== 'portefeuille') : ONGLETS
+  const nbActives = liste ? liste.filter((v) => !v.piste.archivedAt && v.piste.statut !== 'perdu').length : 0
   const compteParEtape = (s: StatutPiste) =>
     deCategorie.filter((v) => (v.piste.statut === s || (s === 'offre' && v.piste.statut === 'compromis')) && !v.piste.archivedAt).length
 
@@ -141,12 +160,12 @@ export default function ProspectionPage() {
   return (
     <>
       <PageHeader
-        titre="Prospection"
-        sousTitre={liste ? `${liste.filter((v) => !v.piste.archivedAt && v.piste.statut !== 'perdu').length} pistes suivies` : 'Chargement…'}
+        titre={objectif ? ACTIVITES[objectif].titre : 'Toutes les pistes'}
+        sousTitre={liste ? (objectif ? ACTIVITES[objectif].pistes(nbActives) : `${nbActives} pistes suivies`) : 'Chargement…'}
       />
 
-      <div className="grid grid-cols-3 gap-2" role="tablist">
-        {ONGLETS.map(({ code, libelle, icone: Icone, couleur }) => {
+      <div className={`grid gap-2 ${onglets.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`} role="tablist">
+        {onglets.map(({ code, libelle, icone: Icone, couleur }) => {
           const actif = onglet === code
           const n = code === 'portefeuille' ? null : (liste ?? []).filter((v) => v.piste.categorie === code && !v.piste.archivedAt && v.piste.statut !== 'perdu').length
           return (
@@ -179,7 +198,7 @@ export default function ProspectionPage() {
                 <div className="text-xl font-extrabold tabular-nums">{compteParEtape(s)}</div>
                 <div className="text-[10.5px] font-bold leading-tight">
                   {i > 0 && <span className="text-doux">→ </span>}
-                  {s === 'rdv' ? (onglet === 'maison_vide' || activite === 'marchand' ? 'Visite' : 'RDV') : s === 'offre' ? 'Offre' : LIBELLE_STATUT[s]}
+                  {s === 'rdv' ? (objectif === 'achat' || (!objectif && (onglet === 'maison_vide' || activite === 'marchand')) ? 'Visite' : 'RDV') : s === 'offre' ? 'Offre' : LIBELLE_STATUT[s]}
                 </div>
               </div>
             ))}
@@ -251,7 +270,7 @@ export default function ProspectionPage() {
             <div className="mt-3">
               {liste && resultats.length === 0 ? (
                 <EmptyState icone={onglet === 'annonce' ? Signpost : DoorOpen} titre={deCategorie.length === 0 ? 'Rien de repéré pour l’instant' : 'Aucune piste'}>
-                  {deCategorie.length === 0 ? 'Touchez « Repérer » pour ajouter une affiche, une annonce ou une maison vide.' : 'Essayez un autre filtre.'}
+                  {deCategorie.length === 0 ? 'Touchez « + Ajouter » pour ajouter une affiche, une annonce ou une maison vide.' : 'Essayez un autre filtre.'}
                 </EmptyState>
               ) : (
                 <div className="overflow-hidden rounded-3xl bg-surface py-1 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord [&>div:not(:last-child)]:border-b [&>div:not(:last-child)]:border-bord/60">

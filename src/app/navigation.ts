@@ -5,14 +5,16 @@ import {
   CircleHelp,
   Download,
   Home,
+  KeyRound,
   LineChart,
-  Menu,
+  Map,
   MessageSquareQuote,
   MessageSquareText,
   Settings,
   Smartphone,
   Target,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -22,17 +24,19 @@ export interface EntreeNav {
   icone: LucideIcon
 }
 
-/** Onglets du bas (smartphone). */
+/** Navigation principale (V2) : onglets du bas sur smartphone, haut de la barre latérale sur ordinateur. */
 export const ONGLETS: EntreeNav[] = [
-  { chemin: '/', libelle: "Aujourd'hui", icone: Home },
-  { chemin: '/prospection', libelle: 'Prospection', icone: Target },
-  { chemin: '/contacts', libelle: 'Contacts', icone: Users },
+  { chemin: '/', libelle: 'Accueil', icone: Home },
+  { chemin: '/a-acheter', libelle: 'À acheter', icone: Wallet },
+  { chemin: '/mandats', libelle: 'Mandats', icone: KeyRound },
+  { chemin: '/carte', libelle: 'Carte', icone: Map },
   { chemin: '/agenda', libelle: 'Agenda', icone: CalendarDays },
-  { chemin: '/plus', libelle: 'Plus', icone: Menu },
 ]
 
-/** Modules secondaires (menu « Plus » sur smartphone, barre latérale sur ordinateur). */
+/** Menu « Outils » : tout le reste de l'application, regroupé (rien n'a été retiré). */
 export const MODULES: (EntreeNav & { description: string })[] = [
+  { chemin: '/prospection', libelle: 'Toutes les pistes', icone: Target, description: 'Annonces, maisons vides, portefeuille, tournée' },
+  { chemin: '/contacts', libelle: 'Contacts', icone: Users, description: 'Propriétaires, clients, notaires' },
   { chemin: '/biens', libelle: 'Biens', icone: Building2, description: 'Liste, carte, photos, documents' },
   { chemin: '/argumentaires', libelle: 'Argumentaires d’appel', icone: MessageSquareQuote, description: 'Phrases et réponses aux objections' },
   { chemin: '/marche', libelle: 'Marché local', icone: LineChart, description: 'Prix de vente réels par commune (Statbel)' },
