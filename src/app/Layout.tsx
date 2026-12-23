@@ -90,12 +90,23 @@ export function Layout() {
       {/* Barre latérale (tablette paysage et ordinateur) : repliable, le choix est mémorisé */}
       <aside
         className={`sticky top-3 m-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col gap-5 overflow-y-auto rounded-[24px] bg-nuit py-5 text-white shadow-flottant transition-[width] duration-200 lg:flex ${
-          reduite ? 'w-[76px] items-center px-2.5' : 'w-64 px-4'
+          reduite ? 'w-[76px] items-center px-2.5' : 'w-[292px] px-4'
         }`}
       >
         <div className={`flex items-center ${reduite ? 'flex-col gap-3' : 'justify-between'}`}>
           <Logo sombre reduit={reduite} />
-          <IndicateurSync />
+          <div className={`flex items-center gap-1 ${reduite ? 'flex-col' : ''}`}>
+            <IndicateurSync />
+            <button
+              type="button"
+              onClick={basculer}
+              title={reduite ? 'Déplier le menu' : 'Replier le menu'}
+              aria-label={reduite ? 'Déplier le menu' : 'Replier le menu'}
+              className="grid size-8 place-items-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
+            >
+              {reduite ? <ChevronsRight className="size-5" aria-hidden /> : <ChevronsLeft className="size-5" aria-hidden />}
+            </button>
+          </div>
         </div>
         <BoutonAjouter reduit={reduite} className={`h-12 shrink-0 rounded-full bg-ambre text-[#3a2600] shadow-carte ${reduite ? 'w-12' : 'w-full'}`} />
         <nav className="flex flex-col gap-1" aria-label="Navigation principale">
@@ -121,15 +132,6 @@ export function Layout() {
             ))
           )}
         </div>
-        <button
-          type="button"
-          onClick={basculer}
-          className={`mt-auto flex items-center gap-2 rounded-2xl text-sm font-semibold text-white/70 hover:bg-white/10 hover:text-white ${reduite ? 'size-11 justify-center' : 'px-3.5 py-2.5'}`}
-          aria-label={reduite ? 'Déplier le menu' : 'Replier le menu'}
-        >
-          {reduite ? <ChevronsRight className="size-5" aria-hidden /> : <ChevronsLeft className="size-5" aria-hidden />}
-          {!reduite && 'Replier le menu'}
-        </button>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
