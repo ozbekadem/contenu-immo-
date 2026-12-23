@@ -4,7 +4,7 @@
 import { sb, run, selectAll, photoBlob, currentUser, NetworkError, ApiError } from './api.js';
 
 const FORMAT = 'mypinmap-sauvegarde';
-const VERSION = 2; // v2 : galerie (photos.transaction_id, position, room). Les sauvegardes v1 restent lisibles.
+const VERSION = 3; // v3 : caractéristiques et commercialisation par transaction. v2 : galerie. Les sauvegardes v1 et v2 restent lisibles.
 const TABLES = ['addresses', 'units', 'photos', 'transactions']; // ordre imposé par les liens entre tables
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
@@ -149,7 +149,7 @@ export async function restoreBackup(file, onProgress = () => {}) {
   await upsert('units', clean(m.data.units || []));
   // Galerie : chaque photo est d'abord enregistrée sans transaction (la transaction n'existe peut-être pas encore),
   // puis rattachée à sa transaction avec son ordre et sa légende une fois les transactions restaurées.
-  const txs = clean(m.data.transactions || []);
+  const txs = upgradeTransactions(clean(m.data.transactions || []), clean(m.data.units || []), m.version || 1);
   const coverOf = new Map(txs.filter((t) => t.photo_id).map((t) => [t.photo_id, t.id]));
   const photos = clean(m.data.photos || []).map((ph) => ({
     ...ph, transaction_id: ph.transaction_id ?? coverOf.get(ph.id) ?? null, position: ph.position ?? 0, room: ph.room ?? null,
@@ -171,6 +171,31 @@ export async function restoreBackup(file, onProgress = () => {}) {
   onProgress('Galeries…');
   await upsert('photos', restored.filter((ph) => ph.transaction_id && txIds.has(ph.transaction_id)));
   return { counts: m.counts, created_at: m.created_at, missingPhotos: missing, photos: restored.length };
+}
+
+// Sauvegarde v1/v2 (avant la phase 1) : les caractéristiques étaient sur le lot. Même règle que la mise à jour
+// de la base : le type est repris partout ; les autres caractéristiques seulement sur la transaction la plus récente
+// du lot ; tout est marqué « à vérifier ». Les plus anciennes restent « Inconnu » (rien n'est inventé).
+export function upgradeTransactions(txs, units, version) {
+  if (version >= 3) return txs;
+  const U = new Map(units.map((u) => [u.id, u]));
+  const latest = new Map();
+  for (const t of txs) {
+    const cur = latest.get(t.unit_id);
+    const rank = (x) => [x.archived_at ? 0 : 1, x.tx_date, x.created_at || ''].join('|');
+    if (!cur || rank(t) > rank(cur)) latest.set(t.unit_id, t);
+  }
+  return txs.map((t) => {
+    const u = U.get(t.unit_id) || {};
+    const isLatest = latest.get(t.unit_id) === t;
+    return {
+      ...t, property_type: t.property_type || u.property_type,
+      bedrooms: isLatest ? u.bedrooms ?? null : null, living_area: isLatest ? u.living_area ?? null : null,
+      land_area: isLatest ? u.land_area ?? null : null, garden: isLatest ? u.garden ?? null : null,
+      terrace: isLatest ? u.terrace ?? null : null, parking: isLatest ? u.parking ?? null : null,
+      features_review: isLatest ? 'reprise' : 'inconnue', tx_date_precision: 'jour', listed_on: null, price_changes: [], closing_date: null,
+    };
+  });
 }
 
 export { NetworkError };

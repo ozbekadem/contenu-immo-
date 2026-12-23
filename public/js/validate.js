@@ -55,34 +55,38 @@ export function validateAddress(a = {}) {
   return { value: out, errors };
 }
 
+// Lot : identité (libellé) et situation actuelle. Le type sert à la création du lot ; ensuite il suit
+// automatiquement la transaction la plus récente (côté base).
 export function validateUnit(u = {}) {
   const errors = {};
   const out = { label: str(u.label, 60) };
   out.property_type = PROPERTY_TYPES[u.property_type] ? u.property_type : null;
-  if (!out.property_type) errors['unit.property_type'] = 'Choisissez le type de bien.';
-  const isLand = out.property_type === 'terrain';
-  out.bedrooms = isLand ? null : num(u.bedrooms, errors, 'unit.bedrooms', { max: 50, int: true });
-  out.living_area = isLand ? null : num(u.living_area, errors, 'unit.living_area', { min: 1, max: 100000 });
-  out.land_area = num(u.land_area, errors, 'unit.land_area', { min: 1, max: 10000000 });
-  out.garden = isLand ? null : tri(u.garden, errors, 'unit.garden');
-  out.terrace = isLand ? null : tri(u.terrace, errors, 'unit.terrace');
-  out.parking = tri(u.parking, errors, 'unit.parking');
   return { value: out, errors };
 }
 
+const isoDay = (v) => {
+  const d = str(v, 10);
+  return d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z')) ? d : null;
+};
+const today = () => new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+
+// Transaction : photographie du bien à sa date (caractéristiques comprises) et commercialisation.
 export function validateTransaction(t = {}) {
   const errors = {};
   const out = { kind: t.kind === 'vente' || t.kind === 'location' ? t.kind : null };
   if (!out.kind) errors['tx.kind'] = 'Choisissez Vente ou Location.';
+  out.tx_date_precision = t.tx_date_precision === 'annee' ? 'annee' : 'jour';
   const d = str(t.tx_date, 10);
   if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d + 'T00:00:00Z'))) {
-    errors['tx.tx_date'] = 'Indiquez la date au format jj/mm/aaaa.';
-  } else if (new Date(d + 'T00:00:00Z') > new Date(Date.now() + 864e5)) {
+    errors['tx.tx_date'] = out.tx_date_precision === 'annee' ? 'Indiquez l’année (ex. 2014).' : 'Indiquez la date au format jj/mm/aaaa.';
+  } else if (out.tx_date_precision === 'annee' && Number(d.slice(0, 4)) > new Date().getFullYear()) {
+    errors['tx.tx_date'] = 'L’année ne peut pas être dans le futur.';
+  } else if (out.tx_date_precision === 'jour' && d > today()) {
     errors['tx.tx_date'] = 'La date de transaction ne peut pas être dans le futur.';
   } else if (d < '1950-01-01') {
     errors['tx.tx_date'] = 'La date semble trop ancienne.';
   }
-  out.tx_date = d;
+  out.tx_date = d && out.tx_date_precision === 'annee' ? `${d.slice(0, 4)}-01-01` : d;
   if (out.kind === 'vente') {
     out.price = num(t.price, errors, 'tx.price', { min: 1, max: 100000000, required: true, label: 'le prix réellement obtenu' });
     out.asking_price = num(t.asking_price, errors, 'tx.asking_price', { min: 1, max: 100000000 });
@@ -93,9 +97,48 @@ export function validateTransaction(t = {}) {
     out.asking_rent = num(t.asking_rent, errors, 'tx.asking_rent', { min: 1, max: 1000000 });
     out.price = out.asking_price = null;
   }
+  // Caractéristiques au moment de la transaction (inconnu = vide, jamais 0)
+  out.property_type = PROPERTY_TYPES[t.property_type] ? t.property_type : null;
+  if (!out.property_type) errors['unit.property_type'] = 'Choisissez le type de bien.';
+  const isLand = out.property_type === 'terrain';
+  out.bedrooms = isLand ? null : num(t.bedrooms, errors, 'unit.bedrooms', { max: 50, int: true });
+  out.living_area = isLand ? null : num(t.living_area, errors, 'unit.living_area', { min: 1, max: 100000 });
+  out.land_area = num(t.land_area, errors, 'unit.land_area', { min: 1, max: 10000000 });
+  out.garden = isLand ? null : tri(t.garden, errors, 'unit.garden');
+  out.terrace = isLand ? null : tri(t.terrace, errors, 'unit.terrace');
+  out.parking = tri(t.parking, errors, 'unit.parking');
+  out.features_review = t.features_review === 'reprise' || t.features_review === 'inconnue' ? t.features_review : null;
   out.condition = CONDITIONS[t.condition] ? t.condition : null;
   out.peb = PEB.includes(t.peb) ? t.peb : null;
   out.notes = str(t.notes, 5000);
   out.photo_id = isId(t.photo_id) ? t.photo_id : null;
+  // Commercialisation (facultative)
+  out.listed_on = blank(t.listed_on) ? null : isoDay(t.listed_on);
+  if (!blank(t.listed_on) && !out.listed_on) errors['tx.listed_on'] = 'Date invalide : utilisez le format jj/mm/aaaa.';
+  out.closing_date = blank(t.closing_date) ? null : isoDay(t.closing_date);
+  if (!blank(t.closing_date) && !out.closing_date) errors['tx.closing_date'] = 'Date invalide : utilisez le format jj/mm/aaaa.';
+  const exact = out.tx_date_precision === 'jour' && !errors['tx.tx_date'];
+  if (out.listed_on) {
+    if (out.listed_on > today()) errors['tx.listed_on'] = 'La date ne peut pas être dans le futur.';
+    else if (out.tx_date && (exact ? out.listed_on > out.tx_date : out.listed_on.slice(0, 4) > out.tx_date.slice(0, 4))) {
+      errors['tx.listed_on'] = `La mise en ${out.kind === 'location' ? 'location' : 'vente'} doit précéder la date de la transaction.`;
+    }
+  }
+  if (out.closing_date && exact && out.closing_date < out.tx_date) {
+    errors['tx.closing_date'] = out.kind === 'location' ? 'Le début du bail ne peut pas précéder sa signature.' : 'L’acte ne peut pas précéder le compromis.';
+  }
+  const changes = Array.isArray(t.price_changes) ? t.price_changes : [];
+  if (changes.length > 30) errors['tx.price_changes'] = 'Au maximum 30 changements de prix.';
+  out.price_changes = [];
+  for (const c of changes.slice(0, 30)) {
+    const cd = isoDay(c?.date);
+    const amount = num(c?.amount, errors, 'tx.price_changes', { min: 1, max: 100000000 });
+    if (!cd || amount == null) { errors['tx.price_changes'] ||= 'Chaque changement de prix doit avoir une date (jj/mm/aaaa) et un montant.'; continue; }
+    if ((out.listed_on && cd < out.listed_on) || (exact && cd > out.tx_date)) {
+      errors['tx.price_changes'] = 'Les changements de prix doivent se situer entre la mise en vente ou en location et la transaction.';
+    }
+    out.price_changes.push({ date: cd, amount });
+  }
+  out.price_changes.sort((x, y) => x.date.localeCompare(y.date));
   return { value: out, errors };
 }

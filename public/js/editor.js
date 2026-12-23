@@ -5,9 +5,11 @@ import { store } from './store.js';
 import { euro, date as fmtDate, parseDate, esc, norm } from './format.js';
 import { $, $$, toast, debounce, icons } from './ui.js';
 import { unitTitle } from './results.js';
+import { calcLines, txDate } from './commercial.js';
 import { getBasemap, makeBasemap } from './map.js';
 
 const DRAFT_KEY = 'mpm_draft_v1';
+const LAYOUT_KEY = 'mpm_editor_layout';
 let f = null;           // état du formulaire
 let miniMap = null, pinMarker = null;
 let onSaved = () => {};
@@ -23,7 +25,8 @@ function emptyUnit() {
   return { id: uuid(), label: '', property_type: '', bedrooms: '', living_area: '', land_area: '', garden: null, terrace: null, parking: null, existing: false };
 }
 function emptyTx(kind = 'vente') {
-  return { id: uuid(), kind, tx_date: '', price: '', asking_price: '', rent: '', charges: '', asking_rent: '', condition: '', peb: '', notes: '', photo_id: null, existing: false };
+  return { id: uuid(), kind, tx_date: '', tx_date_precision: 'jour', price: '', asking_price: '', rent: '', charges: '', asking_rent: '', condition: '', peb: '', notes: '', photo_id: null,
+    listed_on: '', price_changes: [], closing_date: '', features_review: null, review_ok: false, existing: false };
 }
 const numStr = (v) => (v == null ? '' : String(v).replace('.', ','));
 
@@ -31,9 +34,16 @@ function fromAddress(a) {
   return { id: a.id, street: a.street, number: a.number || '', postal_code: a.postal_code, localite: a.localite, commune: a.commune,
     commune_ins: a.commune_ins, lat: a.lat, lng: a.lng, position_source: a.position_source, existing: true };
 }
-function fromUnit(u) {
-  return { id: u.id, label: u.label || '', property_type: u.property_type, bedrooms: numStr(u.bedrooms), living_area: numStr(u.living_area),
-    land_area: numStr(u.land_area), garden: u.garden, terrace: u.terrace, parking: u.parking, existing: true };
+// Lot + caractéristiques d'une transaction donnée (le bien à cette date). Sans transaction : situation actuelle du lot.
+function fromUnit(u, t = u) {
+  return { id: u.id, label: u.label || '', property_type: t.property_type || u.property_type, bedrooms: numStr(t.bedrooms), living_area: numStr(t.living_area),
+    land_area: numStr(t.land_area), garden: t.garden ?? null, terrace: t.terrace ?? null, parking: t.parking ?? null, existing: true };
+}
+// Nouvelle transaction sur un lot existant : caractéristiques de la transaction précédente proposées, à vérifier
+function prefillFrom(u) {
+  const last = u.transactions[0];
+  f.unit = fromUnit(u, last || u);
+  f.prefillNote = last ? `Caractéristiques reprises de la ${last.kind === 'location' ? 'location' : 'vente'} ${last.tx_date_precision === 'annee' ? 'de' : 'du'} ${txDate(last)} : vérifiez-les, le bien a pu changer depuis. Elles ne modifient pas les transactions précédentes.` : '';
 }
 
 // ---------- Ouverture ----------
@@ -43,12 +53,16 @@ export async function openEditor(mode, opts = {}) {
   if (draft && mode === 'new' && !opts.ignoreDraft) {
     f = draft;
     if (!Array.isArray(f.photos)) f.photos = [];
+    f.tx = { ...emptyTx(f.tx?.kind), ...f.tx };
+    f.layout ||= 'full';
     render();
     toast('Saisie en cours reprise.', { action: 'Recommencer', onAction: () => { clearDraft(); openEditor('new', { ignoreDraft: true }); }, duration: 6000 });
     return;
   }
   f = { mode, address: { id: uuid(), street: '', number: '', postal_code: '', localite: '', commune: '', commune_ins: '', lat: null, lng: null, position_source: 'icar', existing: false },
-    unit: emptyUnit(), tx: emptyTx(), photos: [], addressLocked: false, unitChoice: 'new', geo: null };
+    unit: emptyUnit(), tx: emptyTx(), photos: [], addressLocked: false, unitChoice: 'new', geo: null, prefillNote: '',
+    // encodage rapide par défaut pour un nouveau bien ; formulaire complet pour modifier ou compléter
+    layout: mode === 'new' ? (opts.layout || localStorage.getItem(LAYOUT_KEY) || 'quick') : 'full' };
   if (mode === 'new-tx' || mode === 'edit' || mode === 'add-unit') {
     const found = opts.unitId ? store.findUnit(opts.unitId) : null;
     const a = found?.address || opts.address;
@@ -59,14 +73,20 @@ export async function openEditor(mode, opts = {}) {
     } else {
       f.unit = fromUnit(found.unit);
       f.unitChoice = found.unit.id;
+      if (mode === 'new-tx') prefillFrom(found.unit);
     }
     if (mode === 'new-tx') f.tx.kind = opts.kind || 'location';
     if (mode === 'edit') {
       let full;
       try { full = await api(`/units/${opts.unitId}`); } catch (e) { toast(e.message, { type: 'err' }); return; }
       const t = full.transactions.find((x) => x.id === opts.txId) || full.transactions[0];
-      f.tx = { id: t.id, kind: t.kind, tx_date: fmtDate(t.tx_date), price: numStr(t.price), asking_price: numStr(t.asking_price), rent: numStr(t.rent),
-        charges: numStr(t.charges), asking_rent: numStr(t.asking_rent), condition: t.condition || '', peb: t.peb || '', notes: t.notes || '', photo_id: t.photo_id, existing: true };
+      f.unit = fromUnit(full, t);
+      f.tx = { id: t.id, kind: t.kind, tx_date_precision: t.tx_date_precision || 'jour',
+        tx_date: t.tx_date_precision === 'annee' ? t.tx_date.slice(0, 4) : fmtDate(t.tx_date), price: numStr(t.price), asking_price: numStr(t.asking_price), rent: numStr(t.rent),
+        charges: numStr(t.charges), asking_rent: numStr(t.asking_rent), condition: t.condition || '', peb: t.peb || '', notes: t.notes || '', photo_id: t.photo_id,
+        listed_on: t.listed_on ? fmtDate(t.listed_on) : '', closing_date: t.closing_date ? fmtDate(t.closing_date) : '',
+        price_changes: (t.price_changes || []).map((c) => ({ date: fmtDate(c.date), amount: numStr(c.amount) })),
+        features_review: t.features_review || null, review_ok: false, existing: true };
       f.photos = await Promise.all((t.photos || []).map(async (ph) => ({
         id: ph.id, room: ph.room || '', uploaded: true, url: await photoUrl(ph.id).catch(() => '') })));
     }
@@ -74,7 +94,7 @@ export async function openEditor(mode, opts = {}) {
   render();
 }
 
-const title = () => ({
+const title = () => (f.layout === 'quick' ? 'Encodage rapide' : {
   new: 'Ajouter un bien', 'new-tx': 'Nouvelle transaction pour ce lot', 'add-unit': 'Ajouter un lot à cette adresse', edit: 'Modifier la référence',
 }[f.mode]);
 
@@ -87,13 +107,14 @@ function render() {
     <header class="editor-head">
       <button type="button" class="icon-btn" data-act="cancel" aria-label="Fermer sans enregistrer">${icons.x}</button>
       <h2 id="editor-title">${esc(title())}</h2>
+      ${f.mode === 'new' ? `<button type="button" class="btn btn-ghost layout-switch" data-act="layout" data-layout="${f.layout === 'quick' ? 'full' : 'quick'}">${f.layout === 'quick' ? 'Formulaire complet' : 'Encodage rapide'}</button>` : ''}
     </header>
-    <div class="editor-body"><form class="editor-inner" id="editor-form" novalidate>
-      ${addressCard()}
+    <div class="editor-body"><form class="editor-inner${f.layout === 'quick' ? ' is-quick' : ''}" id="editor-form" novalidate>
+      ${f.layout === 'quick' ? quickLayout() : `${addressCard()}
       ${unitCard()}
       ${featuresCard()}
       ${txCard()}
-      ${extrasCard()}
+      ${extrasCard()}`}
     </form></div>
     <footer class="editor-foot">
       <span class="save-status" id="save-status" role="status" aria-live="polite"></span>
@@ -136,11 +157,13 @@ function addressCard() {
       <input id="addr-search" autocomplete="off" placeholder="ex. Rue des Nutons 22 Gilly" enterkeyhint="search">
       <span class="field-hint">Suggestions issues du registre officiel des adresses wallonnes (ICAR). Vous pouvez aussi remplir les champs ci-dessous.</span>
       <div class="suggestions" id="addr-sugg" hidden></div></div>
+    ${f.layout === 'quick' ? `<details class="fold-inline" ${a.street ? 'open' : ''}><summary>Saisir ou corriger l’adresse à la main</summary>` : ''}
     <div class="grid-3">${field('address.street', 'Rue', { autocomplete: 'off' })}${field('address.number', 'Numéro', { opt: true, max: 20 })}
       ${field('address.postal_code', 'Code postal', { mode: 'numeric', max: 4 })}</div>
     <div class="grid-2">${field('address.localite', 'Localité', { hint: 'Ex. Gilly, Jumet, Marcinelle' })}${field('address.commune', 'Commune', { hint: 'Ex. Charleroi (rempli automatiquement)' })}</div>
     <datalist id="dl-localites"></datalist>
     <div class="choice"><button type="button" class="btn btn-secondary" data-act="geocode">Localiser l’adresse</button></div>
+    ${f.layout === 'quick' ? '</details>' : ''}
     <div class="geo-status" id="geo-status">${a.lat ? 'Repère placé. Vous pouvez le déplacer si nécessaire.' : 'Localisez l’adresse pour vérifier le repère avant d’enregistrer.'}</div>
     <div class="cands" id="geo-cands"></div>
     <div class="mini-map" id="mini-map" aria-label="Position du bien : touchez la carte ou faites glisser le repère pour l’ajuster"></div>
@@ -148,68 +171,110 @@ function addressCard() {
     <div id="existing-banner"></div></section>`;
 }
 
-function unitCard() {
+function unitChoiceHtml() {
   const a = store.findAddress(f.address.id);
   const units = (a?.units || []).filter((u) => u.transactions.length || u.id === f.unit.id);
-  const showChoice = units.length > 0 && f.mode !== 'edit';
-  return `<section class="card" id="card-unit"><h3><span class="step">2</span>Lot / unité</h3>
-    ${showChoice ? `<div class="field"><span class="field-label">Quel logement ou lot à cette adresse ?</span><div class="cands" id="unit-choice">
+  if (!units.length || f.mode === 'edit') return '';
+  return `<div class="field"><span class="field-label">Quel logement ou lot à cette adresse ?</span><div class="cands" id="unit-choice">
       ${units.map((u) => `<button type="button" class="cand${f.unitChoice === u.id ? ' on' : ''}" data-unit="${u.id}"><b>${esc(unitTitle(u))}</b><br>
-        <small>${u.transactions.length} transaction${u.transactions.length > 1 ? 's' : ''} · dernière le ${fmtDate(u.transactions[0]?.tx_date)}</small></button>`).join('')}
+        <small>${u.transactions.length} transaction${u.transactions.length > 1 ? 's' : ''} · dernière ${u.transactions[0]?.tx_date_precision === 'annee' ? 'en' : 'le'} ${txDate(u.transactions[0] || {})}</small></button>`).join('')}
       <button type="button" class="cand${f.unitChoice === 'new' ? ' on' : ''}" data-unit="new"><b>+ Nouveau lot à cette adresse</b><br><small>ex. un autre appartement ou le rez commercial</small></button>
-    </div><span class="field-hint">Pour relouer un appartement déjà encodé, choisissez-le : la location précédente est conservée dans son historique.</span></div>` : ''}
-    ${field('unit.label', 'Boîte ou unité', { opt: true, placeholder: 'ex. Appartement 011, Rez commercial, Bte 2', hint: 'À remplir quand plusieurs logements ou lots partagent la même adresse.', max: 60 })}
+    </div><span class="field-hint">Pour une nouvelle vente ou relocation d’un lot déjà encodé, choisissez-le : l’historique est conservé et aucun doublon n’est créé.</span></div>`;
+}
+const labelField = () => field('unit.label', 'Boîte ou unité', { opt: true, placeholder: 'ex. Appartement 011, Rez commercial, Bte 2', hint: 'À remplir quand plusieurs logements ou lots partagent la même adresse.', max: 60 });
+
+function unitCard() {
+  return `<section class="card" id="card-unit"><h3><span class="step">2</span>Lot / unité</h3>
+    ${unitChoiceHtml()}
+    ${labelField()}
   </section>`;
 }
 
-function featuresCard() {
+// ---------- Morceaux de formulaire (utilisés par les deux présentations) ----------
+function typeChips() {
   const types = Object.entries(store.config.propertyTypes);
-  return `<section class="card" id="card-features"><h3><span class="step">3</span>Caractéristiques</h3>
-    <div class="field" data-field="unit.property_type"><span class="field-label">Type de bien</span>
+  return `<div class="field" data-field="unit.property_type"><span class="field-label">Type de bien${f.layout === 'quick' ? '' : ' <span class="opt">(à cette date)</span>'}</span>
       <div class="choice" role="radiogroup">${types.map(([k, v]) => `<button type="button" class="chip" role="radio" data-ptype="${k}" aria-pressed="${f.unit.property_type === k}" aria-checked="${f.unit.property_type === k}">${esc(v)}</button>`).join('')}</div>
-      <span class="field-error" data-error="unit.property_type" hidden></span></div>
-    <div class="grid-2">
+      <span class="field-error" data-error="unit.property_type" hidden></span></div>`;
+}
+const sizeFields = () => `<div class="grid-2">
       <div data-show="bedrooms">${field('unit.bedrooms', 'Nombre de chambres', { mode: 'numeric', opt: true, max: 2 })}</div>
       <div data-show="living">${field('unit.living_area', 'Surface habitable', { mode: 'decimal', suffix: 'm²', opt: true })}</div>
-      <div data-show="land" id="land-wrap">${field('unit.land_area', 'Superficie du terrain', { mode: 'decimal', suffix: 'm²', opt: true })}</div>
-    </div>
-    <div class="field-hint">Laissez vide ce que vous ne connaissez pas : ce sera affiché « Inconnu », jamais « 0 » ni « Non ».</div>
+      ${f.layout === 'quick' ? '' : `<div data-show="land" id="land-wrap">${field('unit.land_area', 'Superficie du terrain', { mode: 'decimal', suffix: 'm²', opt: true })}</div>`}
+    </div>`;
+const outdoorFields = () => `${f.layout === 'quick' ? `<div class="grid-2"><div data-show="land" id="land-wrap">${field('unit.land_area', 'Superficie du terrain', { mode: 'decimal', suffix: 'm²', opt: true })}</div></div>` : ''}
     <div data-show="garden">${triField('unit.garden', 'Jardin')}</div>
     <div data-show="garden">${triField('unit.terrace', 'Terrasse')}</div>
-    <div data-show="parking">${triField('unit.parking', 'Garage / parking')}</div>
-  </section>`;
+    <div data-show="parking">${triField('unit.parking', 'Garage / parking')}</div>`;
+function reviewNote() {
+  if (f.tx.features_review) {
+    return `<div class="prefill-note"><b>À vérifier :</b> ${f.tx.features_review === 'reprise' ? 'caractéristiques reprises automatiquement de la fiche du lot lors de la mise à jour.' : 'caractéristiques de l’époque inconnues (seul le type a été repris de la fiche du lot).'}
+      <label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-weight:600"><input type="checkbox" id="review-ok" style="width:20px;min-height:20px" ${f.tx.review_ok ? 'checked' : ''}> Caractéristiques vérifiées</label></div>`;
+  }
+  return f.prefillNote ? `<div class="prefill-note">${esc(f.prefillNote)}</div>` : '';
 }
-
-function txCard() {
-  const t = f.tx;
-  const conds = Object.entries(store.config.conditions);
-  return `<section class="card" id="card-tx"><h3><span class="step">4</span>Transaction</h3>
-    <div class="kind-toggle" role="radiogroup" aria-label="Type de transaction">
-      <button type="button" role="radio" data-kind="vente" aria-checked="${t.kind === 'vente'}"><span class="dot dot-vente"></span>Vente</button>
-      <button type="button" role="radio" data-kind="location" aria-checked="${t.kind === 'location'}"><span class="dot dot-location"></span>Location</button>
-    </div>
-    <div class="grid-2">${field('tx.tx_date', 'Date de la transaction', { mode: 'numeric', placeholder: 'jj/mm/aaaa', max: 10, hint: 'Date de l’acte ou du compromis (vente), de signature du bail (location).' })}</div>
-    <div data-show="vente" class="grid-2">
+const kindToggle = () => `<div class="kind-toggle" role="radiogroup" aria-label="Type de transaction">
+      <button type="button" role="radio" data-kind="vente" aria-checked="${f.tx.kind === 'vente'}"><span class="dot dot-vente"></span>Vente</button>
+      <button type="button" role="radio" data-kind="location" aria-checked="${f.tx.kind === 'location'}"><span class="dot dot-location"></span>Location</button>
+    </div>`;
+function dateField() {
+  const year = f.tx.tx_date_precision === 'annee';
+  const label = f.tx.kind === 'location' ? 'Date de signature du bail' : 'Date de la transaction (compromis)';
+  return `<div class="date-wrap">${field('tx.tx_date', year ? 'Année de la transaction' : label, { mode: 'numeric', placeholder: year ? 'aaaa' : 'jj/mm/aaaa', max: year ? 4 : 10,
+      hint: year ? 'Date exacte inconnue : seule l’année est enregistrée, aucune date n’est inventée.' : (f.tx.kind === 'location' ? 'Location : date de signature du bail.' : 'Vente : date du compromis (à défaut, de l’acte).') })}
+    <div class="seg date-mode" role="radiogroup" aria-label="Précision de la date">
+      <button type="button" role="radio" data-dmode="jour" aria-checked="${!year}">Date exacte</button>
+      <button type="button" role="radio" data-dmode="annee" aria-checked="${year}">Année seulement</button></div></div>`;
+}
+function priceFields({ asking = true } = {}) {
+  return `<div data-show="vente" class="grid-2">
       ${field('tx.price', 'Prix réellement obtenu', { mode: 'numeric', suffix: '€' })}
-      ${field('tx.asking_price', 'Prix initialement demandé', { mode: 'numeric', suffix: '€', opt: true })}
+      ${asking ? field('tx.asking_price', 'Prix initialement demandé', { mode: 'numeric', suffix: '€', opt: true }) : ''}
     </div>
     <div data-show="location" class="grid-2">
       ${field('tx.rent', 'Loyer mensuel hors charges', { mode: 'numeric', suffix: '€/mois HC' })}
       ${field('tx.charges', 'Charges mensuelles', { mode: 'numeric', suffix: '€/mois', opt: true })}
-      ${field('tx.asking_rent', 'Loyer initialement demandé', { mode: 'numeric', suffix: '€/mois HC', opt: true })}
-    </div>
-    <div class="grid-2">
+      ${asking ? field('tx.asking_rent', 'Loyer initialement demandé', { mode: 'numeric', suffix: '€/mois HC', opt: true }) : ''}
+    </div>`;
+}
+function condPeb() {
+  const t = f.tx;
+  const conds = Object.entries(store.config.conditions);
+  return `<div class="grid-2">
       <div class="field"><label class="field-label" for="f-tx.condition">État général <span class="opt">(facultatif)</span></label>
         <select id="f-tx.condition" data-path="tx.condition"><option value="">Inconnu</option>${conds.map(([k, v]) => `<option value="${k}" ${t.condition === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
       <div class="field" data-show="peb"><label class="field-label" for="f-tx.peb">PEB <span class="opt">(si connu)</span></label>
         <select id="f-tx.peb" data-path="tx.peb"><option value="">Inconnu</option>${store.config.peb.map((p) => `<option ${t.peb === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
-    </div>
-  </section>`;
+    </div>`;
 }
+// Commercialisation : mise en vente / location, changements de prix, acte / début du bail, calculs en direct
+function commercialBody({ asking = false } = {}) {
+  const loc = f.tx.kind === 'location';
+  return `<div class="grid-2">
+      ${field('tx.listed_on', loc ? 'Date de mise en location' : 'Date de mise en vente', { mode: 'numeric', placeholder: 'jj/mm/aaaa', max: 10, opt: true })}
+      ${asking ? `<div data-show="vente">${field('tx.asking_price', 'Prix initial demandé', { mode: 'numeric', suffix: '€', opt: true })}</div>
+        <div data-show="location">${field('tx.asking_rent', 'Loyer initial demandé', { mode: 'numeric', suffix: '€/mois HC', opt: true })}</div>` : ''}
+    </div>
+    <div class="field" data-field="tx.price_changes"><span class="field-label">Changements de ${loc ? 'loyer' : 'prix'} <span class="opt">(facultatif)</span></span>
+      <div id="chg-list" style="display:grid;gap:8px">${chgRows()}</div>
+      <button type="button" class="btn btn-secondary" data-act="chg-add" style="justify-self:start">＋ Ajouter un changement de ${loc ? 'loyer' : 'prix'}</button>
+      <span class="field-error" data-error="tx.price_changes" hidden></span></div>
+    <div class="grid-2">${field('tx.closing_date', loc ? 'Début du bail (entrée)' : 'Date de l’acte authentique', { mode: 'numeric', placeholder: 'jj/mm/aaaa', max: 10, opt: true })}</div>
+    <div class="calc" id="calc" aria-live="polite"></div>`;
+}
+function chgRows() {
+  return f.tx.price_changes.map((c, i) => `<div class="chg-row">
+      <input data-chg="${i}" data-k="date" inputmode="numeric" maxlength="10" placeholder="jj/mm/aaaa" value="${esc(c.date)}" aria-label="Date du changement ${i + 1}">
+      <span class="affix"><input data-chg="${i}" data-k="amount" inputmode="numeric" placeholder="nouveau ${f.tx.kind === 'location' ? 'loyer' : 'prix'}" value="${esc(c.amount)}" aria-label="Montant du changement ${i + 1}"><span class="suffix">${f.tx.kind === 'location' ? '€/mois' : '€'}</span></span>
+      <span class="chg-pct" data-chg-pct="${i}"></span>
+      <button type="button" class="icon-btn" data-act="chg-del" data-i="${i}" aria-label="Retirer le changement ${i + 1}">${icons.x}</button></div>`).join('');
+}
+const commercialFold = (opts) => `<details class="fold" id="fold-com" ${hasCommercial() ? 'open' : ''}><summary>Commercialisation <small>${f.tx.kind === 'location' ? 'mise en location, loyers, entrée' : 'mise en vente, prix, acte'} · facultatif</small></summary>
+    <div class="fold-body">${commercialBody(opts)}</div></details>`;
+const hasCommercial = () => Boolean(f.tx.listed_on || f.tx.closing_date || f.tx.price_changes.length);
 
-function extrasCard() {
-  return `<section class="card" id="card-extras"><h3><span class="step">5</span>Photos et notes</h3>
-    <div class="field photo-drop"><span class="field-label">Photos de ce bien à cette date <span class="opt">(facultatif)</span></span>
+function photosNotes() {
+  return `<div class="field photo-drop"><span class="field-label">Photos de ce bien à cette date <span class="opt">(facultatif)</span></span>
       <span class="field-hint">Ajoutez-en plusieurs d’un coup, nommez les pièces si vous le souhaitez, et touchez ★ pour choisir la photo principale.
         Elles restent attachées à cette ${f.tx.kind === 'location' ? 'location' : 'transaction'} : une future relocation aura ses propres photos.</span>
       <div id="photo-zone">${photoZone()}</div>
@@ -217,8 +282,54 @@ function extrasCard() {
       <datalist id="dl-rooms">${ROOMS.map((r) => `<option value="${r}">`).join('')}</datalist>
       <span class="field-error" data-error="tx.photo" hidden></span></div>
     <div class="field"><label class="field-label" for="f-tx.notes">Notes personnelles <span class="opt">(facultatif)</span></label>
-      <textarea id="f-tx.notes" data-path="tx.notes" maxlength="5000" placeholder="Visibles uniquement par vous, masquées par défaut dans la fiche.">${esc(f.tx.notes)}</textarea></div>
+      <textarea id="f-tx.notes" data-path="tx.notes" maxlength="5000" placeholder="Visibles uniquement par vous, masquées par défaut dans la fiche.">${esc(f.tx.notes)}</textarea></div>`;
+}
+
+// ---------- Formulaire complet (5 étapes) ----------
+function featuresCard() {
+  return `<section class="card" id="card-features"><h3><span class="step">3</span>Caractéristiques à cette date</h3>
+    ${reviewNote()}
+    ${typeChips()}
+    ${sizeFields()}
+    <div class="field-hint">Laissez vide ce que vous ne connaissez pas : ce sera affiché « Inconnu », jamais « 0 » ni « Non ». Ces caractéristiques sont propres à cette transaction.</div>
+    ${outdoorFields()}
   </section>`;
+}
+
+function txCard() {
+  return `<section class="card" id="card-tx"><h3><span class="step">4</span>Transaction</h3>
+    ${kindToggle()}
+    <div class="grid-2">${dateField()}</div>
+    ${priceFields()}
+    ${condPeb()}
+    ${commercialFold({ asking: false })}
+  </section>`;
+}
+
+function extrasCard() {
+  return `<section class="card" id="card-extras"><h3><span class="step">5</span>Photos et notes</h3>${photosNotes()}</section>`;
+}
+
+// ---------- Encodage rapide : 5 informations obligatoires, le reste replié ----------
+function quickLayout() {
+  const a = store.findAddress(f.address.id);
+  const showLots = (a?.units || []).some((u) => u.transactions.length);
+  return `${addressCard()}
+    ${showLots ? `<section class="card" id="card-unit"><h3>Lot à cette adresse</h3>${unitChoiceHtml()}${labelField()}</section>` : ''}
+    <section class="card" id="card-quick"><h3>L’essentiel</h3>
+      ${reviewNote()}
+      ${kindToggle()}
+      ${typeChips()}
+      <div class="grid-2">${dateField()}</div>
+      ${priceFields({ asking: false })}
+      ${sizeFields()}
+      <div class="field-hint">Seuls l’adresse, vente ou location, le type, la date et le prix ou loyer sont obligatoires. Tout le reste peut être complété plus tard depuis la fiche.</div>
+    </section>
+    ${commercialFold({ asking: true })}
+    <details class="fold" id="fold-more"><summary>${showLots ? '' : 'Lot, '}autres caractéristiques, état, PEB <small>facultatif</small></summary>
+      <div class="fold-body">${showLots ? '' : labelField()}${outdoorFields()}${condPeb()}</div></details>
+    <details class="fold" id="fold-photos" ${f.photos.length || f.tx.notes ? 'open' : ''}><summary>Photos et notes <small>facultatif</small></summary>
+      <div class="fold-body">${photosNotes()}</div></details>`;
 }
 
 const ROOMS = ['Façade', 'Séjour', 'Cuisine', 'Salle à manger', 'Salle de bains', 'Chambre', 'Bureau', 'Grenier', 'Cave', 'Garage', 'Jardin', 'Terrasse', 'Vue'];
@@ -259,31 +370,57 @@ function clearDraft() { localStorage.removeItem(DRAFT_KEY); }
 
 function bind() {
   const ed = $('#editor');
-  ed.addEventListener('input', (e) => {
+  ed.oninput = (e) => {
     const el = e.target;
     if (el.dataset.room) {
       const p = f.photos.find((x) => x.id === el.dataset.room);
       if (p) p.room = el.value;
       saveDraft(); return;
     }
+    if (el.dataset.chg != null) {
+      let v = el.value;
+      if (el.dataset.k === 'date') v = maskDate(el, e);
+      const c = f.tx.price_changes[Number(el.dataset.chg)];
+      if (c) c[el.dataset.k] = v;
+      clearError('tx.price_changes'); updateCalc(); saveDraft(); return;
+    }
+    if (el.id === 'review-ok') { f.tx.review_ok = el.checked; saveDraft(); return; }
     if (!el.dataset.path) return;
     let v = el.value;
-    if (el.dataset.path === 'tx.tx_date') {
-      const digits = v.replace(/\D/g, '').slice(0, 8);
-      const formatted = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/');
-      if (e.inputType !== 'deleteContentBackward') { el.value = formatted; v = formatted; }
+    if (el.dataset.path === 'tx.tx_date' && f.tx.tx_date_precision === 'annee') { v = v.replace(/\D/g, '').slice(0, 4); el.value = v; }
+    else if (['tx.tx_date', 'tx.listed_on', 'tx.closing_date'].includes(el.dataset.path)) v = maskDate(el, e);
+    if (el.dataset.path.startsWith('unit.') && f.tx.features_review && !f.tx.review_ok) {
+      f.tx.review_ok = true; const ck = $('#review-ok'); if (ck) ck.checked = true;
     }
     set(el.dataset.path, v);
     clearError(el.dataset.path);
     if (el.dataset.path.startsWith('address.')) onAddressFieldChange(el.dataset.path);
     updatePreview(el.dataset.path);
+    updateCalc();
     saveDraft();
-  });
-  ed.addEventListener('change', (e) => { if (e.target.dataset.path) { set(e.target.dataset.path, e.target.value); saveDraft(); } });
-  ed.addEventListener('click', (e) => {
+  };
+  ed.onchange = (e) => { if (e.target.dataset.path) { set(e.target.dataset.path, e.target.value); saveDraft(); } };
+  ed.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.act === 'cancel') return close();
+    if (b.dataset.act === 'layout') { f.layout = b.dataset.layout; try { localStorage.setItem(LAYOUT_KEY, f.layout); } catch { /* ignore */ } saveDraft(); return rerenderKeepScroll(); }
+    if (b.dataset.act === 'chg-add') {
+      if (f.tx.price_changes.length >= 30) return;
+      f.tx.price_changes.push({ date: '', amount: '' });
+      $('#chg-list').innerHTML = chgRows(); updateCalc();
+      $(`[data-chg="${f.tx.price_changes.length - 1}"][data-k="date"]`)?.focus();
+      saveDraft(); return;
+    }
+    if (b.dataset.act === 'chg-del') { f.tx.price_changes.splice(Number(b.dataset.i), 1); $('#chg-list').innerHTML = chgRows(); updateCalc(); saveDraft(); return; }
+    if (b.dataset.dmode) {
+      if (f.tx.tx_date_precision === b.dataset.dmode) return;
+      const prev = f.tx.tx_date;
+      f.tx.tx_date_precision = b.dataset.dmode;
+      // passage à l'année : on garde l'année déjà saisie ; retour à la date exacte : champ vide (jamais de date inventée)
+      f.tx.tx_date = b.dataset.dmode === 'annee' ? (/(\d{4})$/.exec(prev)?.[1] || '') : '';
+      rerenderKeepScroll(); saveDraft(); return;
+    }
     if (b.dataset.act === 'save') return save();
     if (b.dataset.act === 'geocode') return geocodeFields();
     if (b.dataset.act === 'unlock-address') return unlockAddress();
@@ -311,15 +448,16 @@ function bind() {
       clearError('unit.property_type'); refreshAdaptive(); saveDraft(); return;
     }
     if (b.dataset.kind) {
+      if (f.tx.kind === b.dataset.kind) return;
       f.tx.kind = b.dataset.kind;
       $$('.kind-toggle [data-kind]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
-      refreshAdaptive(); saveDraft(); return;
+      refreshAdaptive(); refreshKindLabels(); saveDraft(); return;
     }
     if (b.dataset.unit) return chooseUnit(b.dataset.unit);
     if (b.dataset.cand) return pickCandidate(Number(b.dataset.cand));
     if (b.dataset.addrSugg) return pickAddressSuggestion(Number(b.dataset.addrSugg));
     if (b.dataset.act === 'attach-existing') return attachExisting(b.dataset.id);
-  });
+  };
   $('#photo-input').addEventListener('change', onPhoto);
   const as = $('#addr-search');
   if (as) {
@@ -330,6 +468,52 @@ function bind() {
   if (loc) loc.setAttribute('list', 'dl-localites');
   ['tx.price', 'tx.asking_price', 'tx.rent', 'tx.charges', 'tx.asking_rent'].forEach(updatePreview);
   updateLocalitesList();
+  updateCalc();
+}
+
+// jj/mm/aaaa saisi au clavier numérique
+function maskDate(el, e) {
+  const digits = el.value.replace(/\D/g, '').slice(0, 8);
+  const formatted = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/');
+  if (e.inputType === 'deleteContentBackward') return el.value;
+  el.value = formatted;
+  return formatted;
+}
+
+// Libellés qui dépendent de vente / location (dates, commercialisation) : rendu partiel sans perdre la saisie
+function refreshKindLabels() {
+  const y = $('.editor-body')?.scrollTop || 0;
+  const opens = $$('details.fold').map((d) => [d.id, d.open]);
+  render();
+  opens.forEach(([id, o]) => { const d = document.getElementById(id); if (d) d.open = o; });
+  $('.editor-body').scrollTop = y;
+}
+
+// Aperçu en direct des écarts et délais (rien n'est calculé si une information manque)
+function updateCalc() {
+  const box = $('#calc');
+  if (!box) return;
+  const t = f.tx;
+  const iso = (v) => parseDate(v) || null;
+  const exact = t.tx_date_precision !== 'annee';
+  const tx = {
+    kind: t.kind, tx_date_precision: t.tx_date_precision,
+    tx_date: exact ? iso(t.tx_date) : (/^\d{4}$/.test(t.tx_date) ? `${t.tx_date}-01-01` : null),
+    price: toNum(t.price) || null, rent: toNum(t.rent) || null, asking_price: toNum(t.asking_price) || null, asking_rent: toNum(t.asking_rent) || null,
+    listed_on: iso(t.listed_on), closing_date: iso(t.closing_date),
+    price_changes: t.price_changes.map((c) => ({ date: iso(c.date), amount: toNum(c.amount) || null })).filter((c) => c.date && c.amount),
+  };
+  // écart de chaque changement avec le prix précédent
+  let prev = t.kind === 'vente' ? tx.asking_price : tx.asking_rent;
+  t.price_changes.forEach((c, i) => {
+    const el = document.querySelector(`[data-chg-pct="${i}"]`);
+    const a = toNum(c.amount);
+    if (el) el.textContent = a && prev ? `${a >= prev ? '+' : '−'}${String(Math.abs(Math.round(((a - prev) / prev) * 1000) / 10)).replace('.', ',')} %` : '';
+    if (a) prev = a;
+  });
+  const L = tx.tx_date ? calcLines(tx) : [];
+  box.innerHTML = `<div><b>Calculs automatiques</b><span></span></div>${L.length ? L.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')
+    : '<div class="calc-empty">Délais et écarts apparaissent dès que les dates et prix nécessaires sont encodés. Rien n’est calculé si une information manque.</div>'}`;
 }
 
 function updatePreview(path) {
@@ -501,10 +685,10 @@ function attachExisting(id) {
 
 function chooseUnit(id) {
   f.unitChoice = id;
-  if (id === 'new') f.unit = emptyUnit();
+  if (id === 'new') { f.unit = emptyUnit(); f.prefillNote = ''; }
   else {
     const found = store.findUnit(id);
-    f.unit = fromUnit(found.unit);
+    prefillFrom(found.unit);
     if (f.mode === 'new' || f.mode === 'add-unit') f.tx.kind = found.unit.transactions[0]?.kind || f.tx.kind;
   }
   rerenderKeepScroll();
@@ -621,13 +805,28 @@ function buildPayload() {
   if (!a.commune?.trim()) errors['address.commune'] = 'Indiquez la commune (ex. Charleroi).';
   if (!Number.isFinite(a.lat)) errors['address.position'] = 'Localisez l’adresse ou touchez la carte pour placer le repère.';
   if (!type) errors['unit.property_type'] = 'Choisissez le type de bien.';
-  const isoDate = parseDate(t.tx_date);
-  if (!t.tx_date) errors['tx.tx_date'] = 'Indiquez la date au format jj/mm/aaaa.';
-  else if (!isoDate) errors['tx.tx_date'] = 'Date invalide : utilisez le format jj/mm/aaaa (ex. 14/03/2025).';
-  else if (isoDate > new Date().toISOString().slice(0, 10)) errors['tx.tx_date'] = 'La date ne peut pas être dans le futur.';
+  const yearOnly = t.tx_date_precision === 'annee';
+  let isoDate = null;
+  if (yearOnly) {
+    const y = Number(t.tx_date);
+    if (!t.tx_date) errors['tx.tx_date'] = 'Indiquez l’année (ex. 2014).';
+    else if (!/^\d{4}$/.test(t.tx_date) || y < 1950) errors['tx.tx_date'] = 'Année invalide : 4 chiffres, à partir de 1950 (ex. 2014).';
+    else if (y > new Date().getFullYear()) errors['tx.tx_date'] = 'L’année ne peut pas être dans le futur.';
+    else isoDate = `${t.tx_date}-01-01`;
+  } else {
+    isoDate = parseDate(t.tx_date);
+    if (!t.tx_date) errors['tx.tx_date'] = 'Indiquez la date au format jj/mm/aaaa, ou choisissez « Année seulement ».';
+    else if (!isoDate) errors['tx.tx_date'] = 'Date invalide : utilisez le format jj/mm/aaaa (ex. 14/03/2025).';
+    else if (isoDate > new Date().toISOString().slice(0, 10)) errors['tx.tx_date'] = 'La date ne peut pas être dans le futur.';
+  }
+  const optDate = (path, v) => {
+    if (!v || !String(v).trim()) return null;
+    const d = parseDate(v);
+    if (!d) errors[path] = 'Date invalide : utilisez le format jj/mm/aaaa (ex. 14/03/2025).';
+    return d;
+  };
   const land = type === 'terrain';
-  const unit = {
-    id: u.id, label: u.label,
+  const feat = {
     property_type: type,
     bedrooms: NO_BEDROOMS.includes(type) ? null : num('unit.bedrooms', u.bedrooms, { int: true }),
     living_area: land ? null : num('unit.living_area', u.living_area),
@@ -636,8 +835,18 @@ function buildPayload() {
     terrace: NO_GARDEN.includes(type) ? null : u.terrace,
     parking: land || type === 'garage' ? null : u.parking,
   };
-  if (type === 'studio') unit.bedrooms = 0;
-  const tx = { id: t.id, kind: t.kind, tx_date: isoDate, condition: t.condition || null, peb: land || type === 'garage' ? null : (t.peb || null), notes: t.notes, photo_id: coverId() };
+  if (type === 'studio') feat.bedrooms = 0;
+  // Le lot : son identité. Les caractéristiques appartiennent à la transaction (le bien à cette date).
+  const unit = { id: u.id, label: u.label, property_type: type };
+  const changes = t.price_changes.filter((c) => String(c.date).trim() || String(c.amount).trim()).map((c) => {
+    const d = parseDate(c.date), a = toNum(c.amount);
+    if (!d || !a || Number.isNaN(a)) errors['tx.price_changes'] = 'Chaque changement doit avoir une date (jj/mm/aaaa) et un montant.';
+    return { date: d, amount: a };
+  });
+  const tx = { id: t.id, kind: t.kind, tx_date: isoDate, tx_date_precision: yearOnly ? 'annee' : 'jour', condition: t.condition || null,
+    peb: land || type === 'garage' ? null : (t.peb || null), notes: t.notes, photo_id: coverId(), ...feat,
+    features_review: t.features_review && !t.review_ok ? t.features_review : null,
+    listed_on: optDate('tx.listed_on', t.listed_on), closing_date: optDate('tx.closing_date', t.closing_date), price_changes: changes };
   if (t.kind === 'vente') {
     tx.price = num('tx.price', t.price, { req: true, label: 'le prix réellement obtenu' });
     tx.asking_price = num('tx.asking_price', t.asking_price);
@@ -670,7 +879,10 @@ function clearError(path) {
 function showErrors(errors) {
   $$('.field-error').forEach((e) => { e.hidden = true; });
   $$('.field.invalid').forEach((e) => e.classList.remove('invalid'));
-  for (const [k, v] of Object.entries(errors)) showError(k, v);
+  for (const [k, v] of Object.entries(errors)) {
+    showError(k, v);
+    document.querySelector(`[data-error="${CSS.escape(k)}"]`)?.closest('details')?.setAttribute('open', '');
+  }
   const first = Object.keys(errors).map((k) => document.querySelector(`[data-error="${CSS.escape(k)}"]`)).find((x) => x && !x.closest('[hidden]'));
   first?.closest('.field, .card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }

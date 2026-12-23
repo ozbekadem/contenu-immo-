@@ -4,7 +4,7 @@ import { store, computeResults, groupByAddress, RADII } from './store.js';
 import { $, $$, toast, isDesktop } from './ui.js';
 import * as mapMod from './map.js';
 import { initSearch, loadGazetteer, setSearchText, close as closeSuggestions } from './search.js';
-import { renderList, renderContext, renderActiveFilters, renderFiltersPanel, initFilters, renderSkeletonList, markSelected } from './results.js';
+import { renderList, renderContext, renderActiveFilters, renderFiltersPanel, initFilters, renderSkeletonList, markSelected, initProgressiveList, restoreListScroll, revealCard } from './results.js';
 import { initSheet, setResults, renderDetail, renderUnitChooser, hideSheet, invalidateDetail } from './sheet.js';
 import { initEditor, openEditor, editorOpen } from './editor.js';
 import { initSettings, openSettings } from './settings.js';
@@ -111,6 +111,7 @@ async function startApp() {
     scrollT = setTimeout(() => { store.state.listScroll = $('#results-list').scrollTop; store.save(); }, 120);
   }, { passive: true });
   swipePanel();
+  initProgressiveList();
   window.addEventListener('resize', () => mapMod.invalidate());
 
   // Restaure exactement l'état précédent (recherche, rayon, filtres, liste, fiche)
@@ -123,7 +124,7 @@ async function startApp() {
   setSearchText(searchText(store.state.search));
   refresh({ keepScroll: true });
   setPanel(store.state.panel || 'peek', { silent: true });
-  $('#results-list').scrollTop = store.state.listScroll || 0;
+  restoreListScroll(store.state.listScroll);
   if (!store.mapView()) mapMod.fitTo(store.state.search, groups, { animate: false });
   const sel = store.state.selected;
   if (sel?.unitId) select(sel, { reveal: false, restoring: true });
@@ -166,7 +167,7 @@ function refresh({ keepScroll = false } = {}) {
     radius: setRadius, wholeCommune, add: () => openEditor('new'),
     showNearest: (r) => { setRadius(RADII[RADII.length - 1]); mapMod.getMap().setView([r.address.lat, r.address.lng], 15); select({ addressId: r.address.id, unitId: r.unit.id }, { reveal: true }); },
   });
-  if (keepScroll) listEl.scrollTop = y;
+  if (keepScroll) restoreListScroll(y);
   renderContext({ radius: setRadius, clear: clearSearch, wholeCommune });
   renderActiveFilters();
   if (!$('#filters-panel').hidden) renderFiltersPanel();
@@ -271,6 +272,7 @@ function select(sel, { reveal = true, restoring = false } = {}) {
   store.save();
   $('#workspace').classList.add('with-sheet');
   if (prevAddr !== found.address.id || restoring) mapMod.renderMarkers(groups, found.address.id);
+  revealCard(sel.unitId);
   markSelected(sel.unitId);
   const card = $(`#results-list .ref[data-unit="${sel.unitId}"]`);
   if (card && isDesktop()) card.scrollIntoView({ block: 'nearest' });
@@ -298,7 +300,7 @@ function closeSheet({ restoreView = true } = {}) {
     viewBeforeSheet = null;
   }, 30);
   // la liste reste à la même position de défilement
-  $('#results-list').scrollTop = store.state.listScroll || 0;
+  restoreListScroll(store.state.listScroll);
 }
 
 async function archive(txId) {
@@ -334,7 +336,7 @@ function setPanel(state, { silent = false } = {}) {
   el.dataset.state = state;
   $('#results-toggle').textContent = state === 'peek' ? 'Voir la liste' : 'Voir la carte';
   if (!silent) { store.state.panel = state; store.save(); }
-  if (state !== 'peek') $('#results-list').scrollTop = store.state.listScroll || 0;
+  if (state !== 'peek') restoreListScroll(store.state.listScroll);
 }
 
 function swipePanel() {

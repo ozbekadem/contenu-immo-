@@ -1,17 +1,20 @@
 // Liste des résultats, bandeau de contexte (territoire / rayon), filtres et messages « aucun résultat ».
-import { store, RADII, PERIODS, BEDROOMS, computeResults, activeFilterCount } from './store.js';
+import { store, RADII, PERIODS, BEDROOMS, computeResults, activeFilterCount, toComplete } from './store.js';
+import { txDate, txDateLong } from './commercial.js';
 import { euro, date, distance, m2, esc, plural, shortPrice } from './format.js';
 import { $, $$, badge, icons } from './ui.js';
 import { communeInfo } from './search.js';
 
+const NO_FILTERS = () => ({ types: [], minBedrooms: null, garden: false, period: null, toCheck: false });
 const kindWord = (kind, n) => (kind === 'vente' ? plural(n, 'vente', 'ventes') : kind === 'location' ? plural(n, 'location', 'locations') : plural(n, 'référence', 'références'));
 const noneWord = (kind) => (kind === 'vente' ? 'Aucune vente enregistrée' : kind === 'location' ? 'Aucune location enregistrée' : 'Aucune référence enregistrée');
 export const radiusLabel = (r) => (r >= 1000 ? `${r / 1000} km` : `${r} m`);
 
 export function typeLabel(t) { return store.config.propertyTypes[t] || 'Bien'; }
-// « Appartement · Appartement 011 » → « Appartement 011 »
-export function unitTitle(u) {
-  const t = typeLabel(u.property_type);
+// « Appartement · Appartement 011 » → « Appartement 011 ». Le type est celui de la transaction affichée
+// (un commerce devenu appartement garde son type de l'époque), à défaut la situation actuelle du lot.
+export function unitTitle(u, tx) {
+  const t = typeLabel(tx?.property_type || u.property_type);
   if (!u.label) return t;
   return u.label.toLowerCase().startsWith(t.toLowerCase()) ? u.label : `${t} · ${u.label}`;
 }
@@ -22,29 +25,31 @@ export function priceHtml(tx) {
     : `<span class="price">${euro(tx.rent)}</span> <small>/mois HC</small>`;
 }
 
-function features(u) {
+// Caractéristiques de la transaction (le bien à cette date)
+function features(t) {
   const f = [];
-  if (u.bedrooms != null) f.push(`${u.bedrooms} ch.`);
-  if (u.property_type === 'terrain' && u.land_area != null) f.push(`${m2(u.land_area)} de terrain`);
-  else if (u.living_area != null) f.push(m2(u.living_area));
-  if (u.garden === 1) f.push('jardin');
-  if (u.terrace === 1) f.push('terrasse');
-  if (u.parking === 1) f.push('garage/parking');
+  if (t.bedrooms != null) f.push(`${t.bedrooms} ch.`);
+  if (t.property_type === 'terrain' && t.land_area != null) f.push(`${m2(t.land_area)} de terrain`);
+  else if (t.living_area != null) f.push(m2(t.living_area));
+  if (t.garden === 1) f.push('jardin');
+  if (t.terrace === 1) f.push('terrasse');
+  if (t.parking === 1) f.push('garage/parking');
   return f;
 }
 
 export function refCard(r, { selected = false, showDist = true } = {}) {
   const { address: a, unit: u, tx } = r;
-  const title = unitTitle(u);
-  const verb = tx.kind === 'vente' ? 'Vendu le' : 'Loué le';
+  const title = unitTitle(u, tx);
+  const verb = tx.kind === 'vente' ? 'Vendu' : 'Loué';
   const more = r.txs.length > 1 ? `<span class="tag-more">+${r.txs.length - 1} ${tx.kind === 'location' ? 'location' : 'transaction'}${r.txs.length > 2 ? 's' : ''} antérieure${r.txs.length > 2 ? 's' : ''}</span>` : '';
-  return `<button type="button" class="ref${selected ? ' selected' : ''}" data-unit="${u.id}" data-address="${a.id}" aria-label="${esc(`${tx.kind === 'vente' ? 'Vendu' : 'Loué'}, ${title}, ${shortPrice(tx)}, ${date(tx.tx_date)}`)}">
+  const todo = toComplete(tx).any ? ` <span class="tag-todo">${tx.features_review ? 'À vérifier' : 'À compléter'}</span>` : '';
+  return `<button type="button" class="ref${selected ? ' selected' : ''}" data-unit="${u.id}" data-address="${a.id}" aria-label="${esc(`${verb}, ${title}, ${shortPrice(tx)}, ${txDate(tx)}`)}">
     <span class="ref-badge">${badge(tx.kind)}</span>
     <span class="ref-top"><span class="ref-price">${priceHtml(tx)}</span></span>
     ${showDist && r.dist != null ? `<span class="ref-dist">${distance(r.dist)}</span>` : ''}
-    <span class="ref-line"><b>${esc(title)}</b> · ${verb} ${date(tx.tx_date)}</span>
+    <span class="ref-line"><b>${esc(title)}</b> · ${txDateLong(tx, verb)}</span>
     <span class="ref-line">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)}</span>
-    <span class="ref-meta">${features(u).map(esc).join(' · ')}${r.unit.is_demo ? ' <span class="tag-demo">Démo – données fictives</span>' : ''} ${more}</span>
+    <span class="ref-meta">${features(tx).map(esc).join(' · ')}${r.unit.is_demo ? ' <span class="tag-demo">Démo – données fictives</span>' : ''}${todo} ${more}</span>
   </button>`;
 }
 
@@ -90,13 +95,14 @@ export function renderActiveFilters() {
   if (f.minBedrooms != null) chips.push({ label: `${f.minBedrooms}+ chambre${f.minBedrooms > 1 ? 's' : ''}`, rm: () => store.setFilters({ minBedrooms: null }) });
   if (f.garden) chips.push({ label: 'Avec jardin', rm: () => store.setFilters({ garden: false }) });
   if (f.period) chips.push({ label: PERIODS[f.period], rm: () => store.setFilters({ period: null }) });
+  if (f.toCheck) chips.push({ label: 'À compléter ou à vérifier', rm: () => store.setFilters({ toCheck: false }) });
   const box = $('#active-filters');
   box.innerHTML = chips.map((c, i) => `<button type="button" class="chip chip-x" data-i="${i}" aria-label="Retirer le filtre ${esc(c.label)}">${esc(c.label)}<span class="x">${icons.x}</span></button>`).join('')
     + (chips.length > 1 ? '<button type="button" class="link-btn" data-all="1">Tout retirer</button>' : '');
   box.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.all) store.setFilters({ types: [], minBedrooms: null, garden: false, period: null });
+    if (b.dataset.all) store.setFilters(NO_FILTERS());
     else chips[Number(b.dataset.i)]?.rm();
   };
   const n = activeFilterCount(f);
@@ -119,6 +125,9 @@ export function renderFiltersPanel() {
     <div class="filter-group"><h3>Période de transaction</h3><div class="chips">
       <button type="button" class="chip" data-period="" aria-pressed="${!f.period}">Toutes</button>
       ${Object.entries(PERIODS).map(([k, v]) => `<button type="button" class="chip" data-period="${k}" aria-pressed="${f.period === k}">${v}</button>`).join('')}</div></div>
+    <div class="filter-group"><h3>Fiches incomplètes</h3><div class="chips">
+      <button type="button" class="chip" data-tocheck="1" aria-pressed="${Boolean(f.toCheck)}">À compléter ou à vérifier</button></div>
+      <span class="field-hint">Encodages rapides à compléter et caractéristiques reprises automatiquement à vérifier.</span></div>
     <div class="filters-actions"><button type="button" class="btn btn-ghost" data-reset="1">Réinitialiser</button>
       <button type="button" class="btn btn-primary" data-close="1">Voir les résultats</button></div>`;
 }
@@ -133,8 +142,9 @@ export function initFilters(onClosePanel) {
       store.setFilters({ types: f.types.includes(t) ? f.types.filter((x) => x !== t) : [...f.types, t] });
     } else if ('bed' in b.dataset) store.setFilters({ minBedrooms: b.dataset.bed ? Number(b.dataset.bed) : null });
     else if (b.dataset.garden) store.setFilters({ garden: !f.garden });
+    else if (b.dataset.tocheck) store.setFilters({ toCheck: !f.toCheck });
     else if ('period' in b.dataset) store.setFilters({ period: b.dataset.period || null });
-    else if (b.dataset.reset) store.setFilters({ types: [], minBedrooms: null, garden: false, period: null });
+    else if (b.dataset.reset) store.setFilters(NO_FILTERS());
     else if (b.dataset.close) onClosePanel();
     renderFiltersPanel();
   });
@@ -155,10 +165,14 @@ export function renderList(results, handlers) {
   $('#results-sort').textContent = n > 1 ? (s?.mode === 'radius' ? 'Du plus proche au plus éloigné' : 'Des plus récentes aux plus anciennes') : '';
   const list = $('#results-list');
   if (n) {
-    const sel = store.state.selected?.unitId;
-    list.innerHTML = results.map((r) => refCard(r, { selected: r.unit.id === sel })).join('');
+    // Affichage progressif : les premières fiches tout de suite, la suite au fil du défilement.
+    // Le nombre affiché en tête, la carte et les calculs portent toujours sur TOUS les résultats.
+    shown = { results, n: 0 };
+    list.innerHTML = '';
+    appendCards();
     return;
   }
+  shown = { results: [], n: 0 };
   // Aucun résultat : expliquer et proposer une action utile
   let msg, actions = [];
   const filtersOn = activeFilterCount(store.state.filters) > 0;
@@ -182,8 +196,8 @@ export function renderList(results, handlers) {
     msg = `${noneWord(kind)}${filtersOn ? ' avec ces filtres' : ''}.`;
   }
   if (filtersOn) {
-    const k = computeResults({ ...store.state, filters: { types: [], minBedrooms: null, garden: false, period: null } }).length;
-    actions.push({ label: `Retirer les filtres${k ? ` (${k})` : ''}`, fn: () => store.setFilters({ types: [], minBedrooms: null, garden: false, period: null }) });
+    const k = computeResults({ ...store.state, filters: NO_FILTERS() }).length;
+    actions.push({ label: `Retirer les filtres${k ? ` (${k})` : ''}`, fn: () => store.setFilters(NO_FILTERS()) });
   }
   if (kind !== 'all') {
     const k = computeResults({ ...store.state, kind: 'all' }).length;
@@ -191,6 +205,44 @@ export function renderList(results, handlers) {
   }
   list.innerHTML = `<div class="empty"><strong>${esc(msg)}</strong>${actions.map((a, i) => `<button type="button" class="btn ${a.primary ? 'btn-primary' : 'btn-secondary'}" data-empty="${i}">${esc(a.label)}</button>`).join('')}</div>`;
   list.querySelectorAll('[data-empty]').forEach((b) => b.addEventListener('click', () => actions[Number(b.dataset.empty)].fn()));
+}
+
+// ---- Affichage progressif de la liste ----
+const CHUNK = 40;
+let shown = { results: [], n: 0 };
+function appendCards(count = CHUNK) {
+  const list = $('#results-list');
+  const { results } = shown;
+  if (shown.n >= results.length) return false;
+  const sel = store.state.selected?.unitId;
+  const next = results.slice(shown.n, shown.n + count);
+  shown.n += next.length;
+  list.querySelector('.list-more')?.remove();
+  list.insertAdjacentHTML('beforeend', next.map((r) => refCard(r, { selected: r.unit.id === sel })).join('')
+    + (shown.n < results.length ? `<div class="list-more" aria-hidden="true">${results.length - shown.n} autres références…</div>` : ''));
+  return true;
+}
+// Ajoute des fiches tant que la liste n'est pas assez longue pour la position de défilement demandée
+export function fillList(scrollTop = 0) {
+  const list = $('#results-list');
+  if (!list.clientHeight) return; // liste masquée (connexion, panneau replié) : rien à remplir
+  let guard = 0;
+  while (shown.n < shown.results.length && list.scrollHeight < scrollTop + list.clientHeight * 2 + 400 && guard++ < 500) appendCards();
+}
+// S'assure que la fiche d'une unité est affichée dans la liste (sélection depuis la carte)
+export function revealCard(unitId) {
+  const i = shown.results.findIndex((r) => r.unit.id === unitId);
+  if (i >= shown.n) appendCards(i - shown.n + CHUNK);
+}
+export function restoreListScroll(y) {
+  fillList(y || 0);
+  $('#results-list').scrollTop = y || 0;
+}
+export function initProgressiveList() {
+  const list = $('#results-list');
+  list.addEventListener('scroll', () => {
+    if (list.scrollTop + list.clientHeight > list.scrollHeight - 800) appendCards();
+  }, { passive: true });
 }
 
 export function markSelected(unitId) {

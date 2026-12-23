@@ -1,6 +1,7 @@
 // Fiche du bien : feuille montante (smartphone) ou panneau latéral (ordinateur).
 import { api, hydratePhotos } from './api.js';
-import { store } from './store.js';
+import { store, toComplete } from './store.js';
+import { analyse, pct, pctLabel, txDate, txDateLong } from './commercial.js';
 import { euro, date, distance, m2, esc, number } from './format.js';
 import { $, badge, icons } from './ui.js';
 import { unitTitle, refCard } from './results.js';
@@ -16,21 +17,90 @@ function fact(label, value) {
   return `<div class="fact${unknown ? ' unknown' : ''}"><span>${esc(label)}</span><b>${unknown ? 'Inconnu' : esc(value)}</b></div>`;
 }
 
-function factsHtml(u, tx) {
-  const land = u.property_type === 'terrain';
+// Caractéristiques du bien AU MOMENT de la transaction (photographie propre à chaque transaction)
+function factsHtml(tx) {
+  const type = tx.property_type;
+  const land = type === 'terrain';
   const parts = [];
-  if (land) parts.push(fact('Superficie du terrain', m2(u.land_area)));
+  if (land) parts.push(fact('Superficie du terrain', m2(tx.land_area)));
   else {
-    if (!['garage', 'entrepot', 'commerce'].includes(u.property_type)) parts.push(fact('Chambres', u.bedrooms == null ? null : String(u.bedrooms)));
-    parts.push(fact(u.property_type === 'commerce' || u.property_type === 'entrepot' ? 'Surface utile' : 'Surface habitable', m2(u.living_area)));
-    if (['maison', 'immeuble', 'autre', 'commerce', 'entrepot'].includes(u.property_type) || u.land_area != null) parts.push(fact('Terrain', m2(u.land_area)));
-    parts.push(fact('Jardin', tri(u.garden)));
-    parts.push(fact('Terrasse', tri(u.terrace)));
+    if (!['garage', 'entrepot', 'commerce'].includes(type)) parts.push(fact('Chambres', tx.bedrooms == null ? null : String(tx.bedrooms)));
+    parts.push(fact(type === 'commerce' || type === 'entrepot' ? 'Surface utile' : 'Surface habitable', m2(tx.living_area)));
+    if (['maison', 'immeuble', 'autre', 'commerce', 'entrepot'].includes(type) || tx.land_area != null) parts.push(fact('Terrain', m2(tx.land_area)));
+    parts.push(fact('Jardin', tri(tx.garden)));
+    parts.push(fact('Terrasse', tri(tx.terrace)));
   }
-  parts.push(fact('Garage / parking', tri(u.parking)));
+  parts.push(fact('Garage / parking', tri(tx.parking)));
   parts.push(fact('État général', tx.condition ? store.config.conditions[tx.condition] : null));
   if (!land) parts.push(fact('PEB', tx.peb));
-  return `<div class="facts">${parts.join('')}</div>`;
+  return `<h3 class="section-title facts-title">Caractéristiques au moment de la ${tx.kind === 'location' ? 'location' : 'vente'} <span class="pill pill-date">${txDate(tx)}</span></h3>
+    <div class="facts">${parts.join('')}</div>`;
+}
+
+// Bandeau « à vérifier » (reprise automatique lors de la mise à jour) ou « à compléter » (encodage rapide)
+function reviewHtml(tx) {
+  const c = toComplete(tx);
+  if (c.review === 'reprise') {
+    return `<div class="info-banner review-banner"><span><b>À vérifier</b> · caractéristiques reprises automatiquement de la fiche du lot lors de la mise à jour de l’application.</span>
+      <button type="button" class="btn btn-primary" data-act="edit">Vérifier</button></div>`;
+  }
+  if (c.review === 'inconnue') {
+    return `<div class="info-banner review-banner"><span><b>À vérifier</b> · caractéristiques de l’époque inconnues : seul le type de bien a été repris de la fiche du lot. Rien n’a été inventé.</span>
+      <button type="button" class="btn btn-primary" data-act="edit">Compléter</button></div>`;
+  }
+  if (c.missing.length) {
+    const words = { chambres: 'chambres', surface: 'surface', photos: 'photos' };
+    return `<div class="info-banner review-banner${c.any ? '' : ' soft'}"><span><b>À compléter</b> · ${c.missing.map((m) => words[m]).join(', ')}</span>
+      <button type="button" class="btn ${c.any ? 'btn-primary' : 'btn-secondary'}" data-act="edit">Compléter</button></div>`;
+  }
+  return '';
+}
+
+// Frise de commercialisation : mise en vente / location, changements de prix, transaction, acte / début du bail
+function commercialHtml(tx) {
+  const a = analyse(tx);
+  if (!a.useful) return '';
+  return `<h3 class="section-title">Commercialisation</h3>
+    ${a.pills.length ? `<div class="pills">${a.pills.map((p) => `<span class="pill${p.acc ? ' acc' : ''}">${esc(p.text)}</span>`).join('')}</div>` : ''}
+    <div class="timeline">${a.steps.map((st) => `<div class="tl-step${st.key ? ' key' : ''}"><b>${esc(st.label)}</b><span>${esc(st.when)}</span></div>`).join('')}</div>`;
+}
+
+// Évolution entre deux transactions du même lot (le bien à deux dates)
+function evolutionHtml(u, tx) {
+  const list = u.transactions;
+  const i = list.findIndex((t) => t.id === tx.id);
+  if (i < 0 || list.length < 2) return '';
+  const newer = i > 0 ? list[i - 1] : null;
+  const [from, to] = newer ? [tx, newer] : [list[i + 1], tx];
+  const other = newer || list[i + 1];
+  const word = (t) => (t.kind === 'location' ? 'location' : 'vente');
+  const title = newer ? `Évolution jusqu’à la ${word(other)} ${other.tx_date_precision === 'annee' ? 'de' : 'du'} ${txDate(other)}`
+    : `Évolution depuis la ${word(other)} ${other.tx_date_precision === 'annee' ? 'de' : 'du'} ${txDate(other)}`;
+  const unk = (v) => (v == null || v === '' ? '<i>Inconnu</i>' : esc(v));
+  const rows = [];
+  const row = (label, a, b, delta = '') => rows.push(`<div><em>${esc(label)}</em><span>${unk(a)}</span><i aria-hidden="true">→</i><span>${unk(b)}${delta ? ` <b class="${delta.startsWith('+') ? 'up' : delta.startsWith('−') ? 'down' : ''}">${delta}</b>` : ''}</span></div>`);
+  const money = (t) => (t.kind === 'vente' ? t.price : t.rent);
+  if (from.kind === to.kind) {
+    row(from.kind === 'vente' ? 'Prix obtenu' : 'Loyer HC', from.kind === 'vente' ? euro(from.price) : `${euro(from.rent)}/mois`, to.kind === 'vente' ? euro(to.price) : `${euro(to.rent)}/mois`, pctLabel(pct(money(from), money(to))));
+    if (from.kind === 'vente' && from.living_area && to.living_area) {
+      const a = from.price / from.living_area, b = to.price / to.living_area;
+      row('Prix au m²', `${euro(a)}/m²`, `${euro(b)}/m²`, pctLabel(pct(a, b)));
+    }
+  }
+  const types = store.config.propertyTypes;
+  if (from.property_type !== to.property_type) row('Type de bien', types[from.property_type], types[to.property_type]);
+  const nb = (v) => (v == null ? null : String(v));
+  if (from.bedrooms != null || to.bedrooms != null) row('Chambres', nb(from.bedrooms), nb(to.bedrooms));
+  if (from.living_area != null || to.living_area != null) row('Surface habitable', m2(from.living_area), m2(to.living_area));
+  const cond = (t) => (t.condition ? store.config.conditions[t.condition] : null);
+  if (cond(from) || cond(to)) row('État général', cond(from), cond(to));
+  if (from.peb || to.peb) row('PEB', from.peb, to.peb);
+  for (const [k, label] of [['garden', 'Jardin'], ['terrace', 'Terrasse'], ['parking', 'Garage / parking']]) {
+    if (from[k] !== to[k]) row(label, tri(from[k]), tri(to[k]));
+  }
+  if (!rows.length) return '';
+  return `<h3 class="section-title">${esc(title)}</h3><div class="evo">${rows.join('')}</div>
+    <p class="field-hint">Une information inconnue reste « Inconnu » : elle n’est ni inventée, ni comptée comme 0.</p>`;
 }
 
 function priceBlock(tx) {
@@ -38,13 +108,13 @@ function priceBlock(tx) {
     let sub = '<span>Prix réellement obtenu</span>';
     if (tx.asking_price) {
       const diff = ((tx.price - tx.asking_price) / tx.asking_price) * 100;
-      sub += `<span>Prix demandé : <b>${euro(tx.asking_price)}</b> (${diff > 0 ? '+' : ''}${number(Math.round(diff * 10) / 10)} %)</span>`;
+      sub += `<span>${tx.price_changes?.length ? 'Prix initial demandé' : 'Prix demandé'} : <b>${euro(tx.asking_price)}</b> (${diff > 0 ? '+' : ''}${number(Math.round(diff * 10) / 10)} %)</span>`;
     }
     return `<div class="detail-price">${euro(tx.price)}</div><div class="detail-sub">${sub}</div>`;
   }
   let sub = '<span>Loyer mensuel hors charges</span>';
   sub += `<span>Charges : <b>${tx.charges != null ? `${euro(tx.charges)}/mois` : 'inconnues'}</b></span>`;
-  if (tx.asking_rent) sub += `<span>Loyer demandé : <b>${euro(tx.asking_rent)}</b></span>`;
+  if (tx.asking_rent) sub += `<span>${tx.price_changes?.length ? 'Loyer initial demandé' : 'Loyer demandé'} : <b>${euro(tx.asking_rent)}</b></span>`;
   return `<div class="detail-price">${euro(tx.rent)} <small>/mois HC</small></div><div class="detail-sub">${sub}</div>`;
 }
 
@@ -129,19 +199,22 @@ export async function renderDetail(sel) {
   $('#sheet').hidden = false;
   updateNav();
   let gallery = [];
-  const verb = tx.kind === 'vente' ? 'Vendu le' : 'Loué le';
+  const verb = tx.kind === 'vente' ? 'Vendu' : 'Loué';
   const body = $('#sheet-body');
   body.innerHTML = `
     ${sel.fromChooser ? `<button type="button" class="back-link" data-act="chooser">${icons.back}Retour aux ${siblings.length + 1} lots</button>` : ''}
     <div class="detail-head">
-      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u))}</span>
+      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u, tx))}</span>
         ${u.is_demo ? '<span class="tag-demo">Démo – données fictives</span>' : ''}</div>
       ${priceBlock(tx)}
-      <div class="detail-sub"><span>${verb} <b>${date(tx.tx_date)}</b></span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
+      <div class="detail-sub"><span>${tx.tx_date_precision === 'annee' ? `${verb} en <b>${txDate(tx)}</b> <small>(date exacte inconnue)</small>` : `${verb} le <b>${date(tx.tx_date)}</b>`}</span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
       <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
     </div>
     <div id="detail-gallery">${tx.photo_id ? galleryHtml([{ id: tx.photo_id, room: null }], null) : ''}</div>
-    ${factsHtml(u, tx)}
+    ${reviewHtml(tx)}
+    ${factsHtml(tx)}
+    ${commercialHtml(tx)}
+    ${evolutionHtml(u, tx)}
     <div id="detail-extra">
       <h3 class="section-title">Historique de ce lot</h3>
       <div class="history"><div class="skel skel-line" style="height:52px"></div></div>
@@ -192,7 +265,7 @@ export async function renderDetail(sel) {
   $('#detail-extra').innerHTML = `
     <h3 class="section-title">Historique de ce lot (${full.transactions.length})</h3>
     <div class="history">${full.transactions.map((t) => `<button type="button" class="hist${t.id === tx.id ? ' current' : ''}" data-tx="${t.id}">
-      ${badge(t.kind)}<span><b>${t.kind === 'vente' ? euro(t.price) : `${euro(t.rent)}/mois HC`}</b><br><small>${t.kind === 'vente' ? 'Vendu' : 'Loué'} le ${date(t.tx_date)}</small></span>
+      ${badge(t.kind)}<span><b>${t.kind === 'vente' ? euro(t.price) : `${euro(t.rent)}/mois HC`}</b><br><small>${txDateLong(t, t.kind === 'vente' ? 'Vendu' : 'Loué')}${t.property_type !== u.property_type ? ` · ${esc(store.config.propertyTypes[t.property_type] || '')}` : ''}</small></span>
       <small>${t.id === tx.id ? 'Affichée' : 'Voir'}</small></button>`).join('')}</div>
     ${ftx?.notes ? `<h3 class="section-title">Notes personnelles</h3>
       <button type="button" class="btn btn-secondary" data-act="notes" aria-expanded="false">${icons.eye}Afficher mes notes</button>

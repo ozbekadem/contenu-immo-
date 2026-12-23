@@ -101,6 +101,8 @@ const dateTxt = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() +
 await step('Parcours 1 — encoder une vente sur ordinateur, la retrouver sur smartphone', async () => {
   const { ctx, page } = await device('desktop');
   await page.click('#add-btn');
+  // Phase 1 : « Ajouter un bien » ouvre l'encodage rapide ; ce parcours vérifie le formulaire complet en 5 étapes
+  await page.click('[data-act=layout][data-layout=full]');
   await page.fill('#addr-search', 'Rue des Nutons 22 Gilly');
   await page.waitForSelector('#addr-sugg .sugg');
   await page.click('#addr-sugg .sugg');

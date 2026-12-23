@@ -83,7 +83,8 @@ async function selectAll(table, columns, modify = (q) => q) {
   }
 }
 
-const TX_LIST = 'id,unit_id,kind,tx_date,price,asking_price,rent,charges,asking_rent,condition,peb,photo_id,is_demo,has_notes,created_at,updated_at';
+const TX_LIST = 'id,unit_id,kind,tx_date,tx_date_precision,price,asking_price,rent,charges,asking_rent,condition,peb,photo_id,is_demo,has_notes,created_at,updated_at,'
+  + 'property_type,bedrooms,living_area,land_area,garden,terrace,parking,features_review,listed_on,price_changes,closing_date';
 
 async function listAll() {
   const [addresses, units, txs] = await Promise.all([
@@ -91,7 +92,7 @@ async function listAll() {
     selectAll('units', '*'),
     selectAll('transactions', TX_LIST, (q) => q.is('archived_at', null)),
   ]);
-  txs.sort((a, b) => b.tx_date.localeCompare(a.tx_date));
+  txs.sort((a, b) => b.tx_date.localeCompare(a.tx_date) || b.created_at.localeCompare(a.created_at));
   const byUnit = new Map();
   for (const t of txs) {
     if (!byUnit.has(t.unit_id)) byUnit.set(t.unit_id, []);
@@ -127,7 +128,7 @@ async function getUnit(id) {
   if (!unit) throw new ApiError('Référence introuvable.', 404);
   const [{ data: address }, { data: txs }] = await Promise.all([
     run(() => sb.from('addresses').select('*').eq('id', unit.address_id).single()),
-    run(() => sb.from('transactions').select('*').eq('unit_id', id).is('archived_at', null).order('tx_date', { ascending: false })),
+    run(() => sb.from('transactions').select('*').eq('unit_id', id).is('archived_at', null).order('tx_date', { ascending: false }).order('created_at', { ascending: false })),
   ]);
   const ids = txs.map((t) => t.id);
   const { data: photos } = ids.length
@@ -141,6 +142,9 @@ async function getUnit(id) {
   return { ...unit, address, transactions: txs };
 }
 
+const FEATURES = ['property_type', 'bedrooms', 'living_area', 'land_area', 'garden', 'terrace', 'parking'];
+const pickFeatures = (t) => Object.fromEntries(FEATURES.map((k) => [k, t[k] ?? null]));
+
 // Enregistrement idempotent : les identifiants sont générés par l'appareil.
 async function save(body = {}) {
   const errors = {};
@@ -149,6 +153,7 @@ async function save(body = {}) {
   const va = validateAddress(a); Object.assign(errors, va.errors);
   const vu = validateUnit(u); Object.assign(errors, vu.errors);
   const vt = t ? validateTransaction(t) : null; if (vt) Object.assign(errors, vt.errors);
+  if (!t && !vu.value.property_type) errors['unit.property_type'] = 'Choisissez le type de bien.';
   let photos = null;
   if (Array.isArray(body.photos)) {
     if (body.photos.length > 40) errors['tx.photo'] = 'Au maximum 40 photos par transaction.';
@@ -158,7 +163,8 @@ async function save(body = {}) {
   if (Object.keys(errors).length) throw new ApiError('Certains champs sont à corriger.', 422, { fields: errors });
   const { data } = await run(() => sb.rpc('save_reference', {
     p_address: { ...va.value, id: a.id, is_demo: Boolean(a.is_demo) },
-    p_unit: { ...vu.value, id: u.id, is_demo: Boolean(u.is_demo) },
+    // à la création du lot, sa situation actuelle est celle de la transaction encodée
+    p_unit: { ...(vt ? pickFeatures(vt.value) : {}), ...vu.value, property_type: vu.value.property_type || vt?.value.property_type || null, id: u.id, is_demo: Boolean(u.is_demo) },
     p_tx: vt ? { ...vt.value, id: t.id, is_demo: Boolean(t.is_demo) } : null,
     p_photos: vt ? photos : null,
   }));
@@ -256,8 +262,9 @@ async function loadDemo() {
     for (const u of d.units) {
       const { transactions, ...unitData } = u;
       const unit = { ...unitData, id: uuid(), is_demo: true };
+      const { label, id, is_demo, ...features } = unit;
       for (const t of transactions) {
-        await save({ address, unit, transaction: { ...t, tx_date: t.tx_date, id: uuid(), is_demo: true } });
+        await save({ address, unit, transaction: { ...features, ...t, id: uuid(), is_demo: true } });
         n++;
       }
     }

@@ -70,8 +70,10 @@ function generate(uid) {
     (a) => `(${q(a.id)},${q(uid)},${q(a.street)},${q(a.number)},${q(a.cp)},${q(a.loc)},${q(a.com)},${q(a.ins)},${a.lat},${a.lng},true)`);
   chunk(U, 'insert into public.units (id,owner_id,address_id,label,property_type,bedrooms,living_area,land_area,garden,terrace,parking,is_demo)',
     (u) => `(${q(u.id)},${q(uid)},${q(u.a)},${q(u.label)},${q(u.type)},${u.bed ?? 'null'},${u.liv ?? 'null'},${u.land ?? 'null'},${u.garden ?? 'null'},${u.terrace ?? 'null'},${u.parking ?? 'null'},true)`);
-  chunk(T, 'insert into public.transactions (id,owner_id,unit_id,kind,tx_date,price,asking_price,rent,charges,asking_rent,condition,peb,notes,is_demo)',
-    (t) => `(${q(t.id)},${q(uid)},${q(t.u)},${q(t.kind)},${q(t.date)},${t.price ?? 'null'},${t.ask ?? 'null'},${t.rent ?? 'null'},${t.charges ?? 'null'},${t.askRent ?? 'null'},${q(t.cond)},${q(t.peb)},${q(t.notes)},true)`);
+  // Phase 1 : chaque transaction porte ses propres caractéristiques (celles du bien à sa date)
+  const UB = new Map(U.map((u) => [u.id, u]));
+  chunk(T, 'insert into public.transactions (id,owner_id,unit_id,kind,tx_date,price,asking_price,rent,charges,asking_rent,condition,peb,notes,is_demo,property_type,bedrooms,living_area,land_area,garden,terrace,parking)',
+    (t) => { const u = UB.get(t.u); return `(${q(t.id)},${q(uid)},${q(t.u)},${q(t.kind)},${q(t.date)},${t.price ?? 'null'},${t.ask ?? 'null'},${t.rent ?? 'null'},${t.charges ?? 'null'},${t.askRent ?? 'null'},${q(t.cond)},${q(t.peb)},${q(t.notes)},true,${q(u.type)},${u.bed ?? 'null'},${u.liv ?? 'null'},${u.land ?? 'null'},${u.garden ?? 'null'},${u.terrace ?? 'null'},${u.parking ?? 'null'})`; });
   sql.push('commit;');
   return { sql: sql.join('\n'), counts: { addresses: A.length, units: U.length, transactions: T.length } };
 }
@@ -115,11 +117,25 @@ async function profile(name, { mobile, cpu, net }) {
   await page.fill('input[name=password]', PASS);
   const tLogin = Date.now();
   await page.click('#login-form button[type=submit]');
-  await page.waitForFunction((n) => document.querySelectorAll('#results-list .ref').length >= n, Math.floor(N_TX * 0.7), { timeout: 120000 });
+  // Chargement terminé : toutes les références sont comptées et la liste affiche ses premières fiches
+  await page.waitForFunction((n) => Number(document.querySelector('#results-count')?.textContent.replace(/\D/g, '') || 0) >= n
+    && document.querySelector('#results-list .ref'), Math.floor(N_TX * 0.6), { timeout: 120000 });
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const load = Date.now() - tLogin;
-  const r = { 'Connexion → carte et liste complètes': load };
-  r['Données téléchargées'] = `${(restBytes / 1024).toFixed(0)} Ko en ${restReq} requêtes`;
-  r['Fiches dans la liste'] = String(await page.$$eval('#results-list .ref', (e) => e.length));
+  // chaque mesure est affichée dès qu'elle est prise (suivi de l'avancement)
+  const r = new Proxy({}, { set(o, k, v) { o[k] = v; console.log(`  · ${k} : ${typeof v === 'number' ? `${v} ms` : v}`); return true; } });
+  r['Connexion → carte et liste complètes'] = load;
+  r['Références comptées (tous les résultats)'] = await countText(page);
+  r['Fiches affichées d’emblée (affichage progressif)'] = String(await page.$$eval('#results-list .ref', (e) => e.length));
+  // Le compteur et la carte portent sur TOUS les résultats filtrés, pas seulement les fiches affichées
+  const all = await page.evaluate(async () => (await import('/js/store.js')).computeResults().length);
+  r['Contrôle : compteur = total filtré'] = Number((await countText(page)).replace(/\D/g, '')) === all ? `oui (${all})` : `NON (${all})`;
+  r['Défilement : 200 fiches de plus'] = await timed(page, async () => {
+    const l = document.querySelector('#results-list');
+    const n0 = l.querySelectorAll('.ref').length;
+    for (let k = 0; k < 50 && l.querySelectorAll('.ref').length < n0 + 200; k++) { l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event('scroll')); await new Promise((x) => setTimeout(x, 0)); }
+  });
+  await page.evaluate(() => { const l = document.querySelector('#results-list'); l.scrollTop = 0; });
   r['Repères / groupes sur la carte'] = String(await page.$$eval('.leaflet-marker-icon', (e) => e.length));
   const reset = () => page.evaluate(() => { window.__long = []; });
 
@@ -128,6 +144,9 @@ async function profile(name, { mobile, cpu, net }) {
   r['  → résultat'] = await countText(page);
   r['Filtre « Locations »'] = await timed(page, () => document.querySelector('[data-kind=location]').click());
   r['Retour « Tous »'] = await timed(page, () => document.querySelector('[data-kind=all]').click());
+  r['Filtre « À compléter ou à vérifier »'] = await timed(page, async () => (await import('/js/store.js')).store.setFilters({ toCheck: true }));
+  r['  → résultat   '] = await countText(page);
+  await page.evaluate(async () => (await import('/js/store.js')).store.setFilters({ toCheck: false }));
 
   // Recherche par commune (référentiel embarqué)
   await page.fill('#search-input', 'Charleroi');
