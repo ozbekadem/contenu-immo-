@@ -1,7 +1,8 @@
 // Vidéo avant / après de la phase 1 (fonctionnalités réellement développées) → segments MP4 1920 × 1080,
 // assemblés ensuite avec les extraits « avant » (application v1 réelle, filmée dans la vidéo de simulation).
 // Prérequis : Supabase LOCAL, site construit, studio.html et demo-photos copiés dans dist/, dist/ servi sur :8090.
-// Usage : node scripts/video-demo/record-phase1-avant-apres.cjs <dossier de sortie>
+// Usage : node scripts/video-demo/record-phase1-avant-apres.cjs <dossier de sortie> apres   (version phase 1 servie sur :8090 ; prépare les biens fictifs)
+//         node scripts/video-demo/record-phase1-avant-apres.cjs <dossier de sortie> avant   (version stable 382fc20 servie sur :8091, mêmes biens)
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -9,7 +10,8 @@ const { execFileSync } = require('child_process');
 
 const OUTDIR = process.argv[2] || path.join(__dirname, 'avant-apres');
 const FRAMES = path.join(OUTDIR, 'frames');
-const BASE = 'http://localhost:8090';
+const AVANT = process.argv[3] === 'avant';
+const BASE = AVANT ? 'http://localhost:8091' : 'http://localhost:8090';
 const USER = 'proprio@exemple.test', PASS = 'Essai-MyPinMap-2026';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(OUTDIR, { recursive: true });
@@ -44,7 +46,7 @@ fs.mkdirSync(OUTDIR, { recursive: true });
     await f.fill('input[name=email]', USER); await f.fill('input[name=password]', PASS);
     await f.click('#login-form button[type=submit]'); await f.waitForSelector('#app:not([hidden])');
   }
-  const prep = await f.evaluate(async () => {
+  const prep = AVANT ? 'biens déjà préparés' : await f.evaluate(async () => {
     const { api, uuid } = await import('/js/api.js');
     const all = (await api('/references')).addresses.flatMap((a) => a.units).flatMap((u) => u.transactions).map((t) => t.id);
     for (const id of all) await api(`/transactions/${id}/delete`, { method: 'POST' });
@@ -135,6 +137,82 @@ fs.mkdirSync(OUTDIR, { recursive: true });
     await tap('#suggestions .sugg:has(.sugg-tag.localite)', 1800);
   };
   const listFull = async () => { if (mobile) { await f.evaluate(() => document.querySelector('#results').setAttribute('data-state', 'full')); await wait(500); } };
+
+  if (AVANT) { await avant(); await browser.close(); return; }
+
+  // ================= AVANT : version stable 382fc20, mêmes biens fictifs
+  async function avant() {
+    await rec();
+    await chapter('1 · avant', 'Encodage d’un bien', 'Version actuelle : un seul formulaire en 5 blocs, toutes les caractéristiques au niveau du lot.<br>Aucune saisie de « l’année seulement » ; un seul prix demandé, une seule date.', 5000);
+    await card('');
+    await cap('1', 'Avant · « Ajouter un bien » : le formulaire complet, à chaque fois<small>Adresse, lot, caractéristiques, transaction, photos et notes.</small>');
+    await tap('#add-btn', 1500);
+    for (const sel of ['#card-unit', '#card-features', '#card-tx', '#card-extras']) {
+      await f.locator(sel).evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'start' })); await wait(1100);
+      await point(`${sel} h3`, 1300);
+    }
+    await cap('1', 'Avant · la date de la transaction doit être exacte (jj/mm/aaaa)<small>Une ancienne transaction dont seule l’année est connue ne peut pas être encodée sans inventer une date.</small>');
+    await f.locator('#card-tx').evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'start' })); await wait(900);
+    await point('[data-path="tx.tx_date"]', 3500);
+    await hide();
+    await tap('.editor [data-act=cancel]', 1200);
+    await segment('a10-encodage-ordinateur');
+
+    await mode('mobile'); await rec();
+    await sd('1 · avant', 'Smartphone : le même long formulaire', 'Cinq blocs à parcourir pour chaque bien, même pour une simple vente dont on ne connaît que le prix.');
+    await tap('#fab-add', 1500);
+    for (const sel of ['#card-unit', '#card-features', '#card-tx', '#card-extras']) {
+      await f.locator(sel).evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'start' })); await wait(1300);
+    }
+    await wait(1200);
+    await tap('.editor [data-act=cancel]', 1000);
+    await segment('a11-encodage-smartphone');
+
+    await mode('desktop'); await rec();
+    await chapter('2 · avant', 'Commercialisation', 'Version actuelle : un seul « prix demandé » et une seule date par transaction.<br>Ni mise en vente, ni baisses de prix, ni date d’acte, ni délai de vente.', 5000);
+    await card('');
+    await searchGilly();
+    await tap('#results-list .ref:has-text("Pirotia 10")', 1600);
+    await cap('2', 'Avant · la fiche : prix demandé et prix obtenu, rien de plus<small>Pas d’historique des prix, pas de délai de vente, pas d’acte authentique.</small>');
+    await point('#sheet .detail-price', 4500);
+    await hide();
+    await segment('a20-commercialisation-ordinateur');
+
+    await rec();
+    await chapter('3 · avant', 'Un même bien, plusieurs transactions', 'Version actuelle : les caractéristiques appartiennent au lot.<br>La vente de 2018 affiche les chambres, la surface et le type d’aujourd’hui.', 5000);
+    await card('');
+    await cap('3', 'Avant · Rue Pirotia 10, vente de 2018 ouverte dans l’historique');
+    await scrollTo('#sheet-body', '#detail-extra');
+    await point('#sheet .history', 2000);
+    await tap('#sheet .hist:not(.current)', 1600);
+    await f.locator('#sheet-body').evaluate((el) => el.scrollTo({ top: 0, behavior: 'smooth' })); await wait(900);
+    await cap('3', 'Avant · 2018 affiche « 3 chambres · 150 m² » : les valeurs actuelles du lot<small>En 2018 la maison avait 2 chambres et 120 m² : l’information de l’époque est perdue, aucune évolution n’est calculée.</small>');
+    await f.locator('#sheet .facts').evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'center' })); await wait(900);
+    await point('#sheet .facts', 6000);
+    await hide();
+    await cap('3', 'Avant · Rue de la Station 8 : la vente du commerce de 2016 apparaît comme « Appartement »');
+    await tap('#sheet-close', 600);
+    await tap('#results-list .ref:has-text("Station")', 1500);
+    await scrollTo('#sheet-body', '#detail-extra');
+    await tap('#sheet .hist:not(.current)', 1600);
+    await f.locator('#sheet-body').evaluate((el) => el.scrollTo({ top: 0, behavior: 'smooth' })); await wait(900);
+    await point('#sheet .detail-type', 4500);
+    await hide();
+    await segment('a30-plusieurs-transactions-ordinateur');
+
+    await mode('mobile'); await rec();
+    await sd('3 · avant', 'Sur smartphone', 'La vente de <b>2018</b> montre les caractéristiques <b>d’aujourd’hui</b> : 3 chambres, 150 m².');
+    await searchGilly();
+    await listFull();
+    await tap('#results-list .ref:has-text("Pirotia 10")', 1500);
+    await f.evaluate(() => document.querySelector('#sheet').classList.add('expanded'));
+    await scrollTo('#sheet-body', '#detail-extra');
+    await tap('#sheet .hist:not(.current)', 1500);
+    await f.locator('#sheet .facts').evaluate((el) => el.scrollIntoView({ behavior: 'smooth', block: 'start' })); await wait(1200);
+    await point('#sheet .facts', 5000);
+    await hide();
+    await segment('a31-plusieurs-transactions-smartphone');
+  }
 
   // ================= Introduction
   await card(`<div><img src="/icons/icon.svg" alt=""><h1>MyPinMap · phase 1</h1><div class="tag">Avant / après · fonctionnalités réellement développées</div>
