@@ -26,7 +26,7 @@ function emptyUnit() {
 }
 function emptyTx(kind = 'vente') {
   return { id: uuid(), kind, tx_date: '', tx_date_precision: 'jour', price: '', asking_price: '', rent: '', charges: '', asking_rent: '', condition: '', peb: '', notes: '', photo_id: null,
-    listed_on: '', price_changes: [], closing_date: '', features_review: null, review_ok: false, existing: false };
+    listed_on: '', price_changes: [], closing_date: '', tx_date_event: 'compromis', features_review: null, review_ok: false, existing: false };
 }
 const numStr = (v) => (v == null ? '' : String(v).replace('.', ','));
 
@@ -84,7 +84,7 @@ export async function openEditor(mode, opts = {}) {
       f.tx = { id: t.id, kind: t.kind, tx_date_precision: t.tx_date_precision || 'jour',
         tx_date: t.tx_date_precision === 'annee' ? t.tx_date.slice(0, 4) : fmtDate(t.tx_date), price: numStr(t.price), asking_price: numStr(t.asking_price), rent: numStr(t.rent),
         charges: numStr(t.charges), asking_rent: numStr(t.asking_rent), condition: t.condition || '', peb: t.peb || '', notes: t.notes || '', photo_id: t.photo_id,
-        listed_on: t.listed_on ? fmtDate(t.listed_on) : '', closing_date: t.closing_date ? fmtDate(t.closing_date) : '',
+        listed_on: t.listed_on ? fmtDate(t.listed_on) : '', closing_date: t.closing_date ? fmtDate(t.closing_date) : '', tx_date_event: t.tx_date_event ?? null,
         price_changes: (t.price_changes || []).map((c) => ({ date: fmtDate(c.date), amount: numStr(c.amount) })),
         features_review: t.features_review || null, review_ok: false, existing: true };
       f.photos = await Promise.all((t.photos || []).map(async (ph) => ({
@@ -208,8 +208,9 @@ const outdoorFields = () => `${f.layout === 'quick' ? `<div class="grid-2"><div 
     <div data-show="parking">${triField('unit.parking', 'Garage / parking')}</div>`;
 function reviewNote() {
   if (f.tx.features_review) {
-    return `<div class="prefill-note"><b>À vérifier :</b> ${f.tx.features_review === 'reprise' ? 'caractéristiques reprises automatiquement de la fiche du lot lors de la mise à jour.' : 'caractéristiques de l’époque inconnues (seul le type a été repris de la fiche du lot).'}
-      <label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-weight:600"><input type="checkbox" id="review-ok" style="width:20px;min-height:20px" ${f.tx.review_ok ? 'checked' : ''}> Caractéristiques vérifiées</label></div>`;
+    return `<div class="prefill-note"><b>À vérifier :</b> ${f.tx.features_review === 'reprise' ? 'type de bien et caractéristiques repris automatiquement de la fiche du lot lors de la mise à jour.' : 'type de bien repris automatiquement de la fiche du lot ; les autres caractéristiques de l’époque sont inconnues.'}
+      Cochez la case une fois le type et les caractéristiques contrôlés.
+      <label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-weight:600"><input type="checkbox" id="review-ok" style="width:20px;min-height:20px" ${f.tx.review_ok ? 'checked' : ''}> Type de bien et caractéristiques vérifiés</label></div>`;
   }
   return f.prefillNote ? `<div class="prefill-note">${esc(f.prefillNote)}</div>` : '';
 }
@@ -219,12 +220,20 @@ const kindToggle = () => `<div class="kind-toggle" role="radiogroup" aria-label=
     </div>`;
 function dateField() {
   const year = f.tx.tx_date_precision === 'annee';
-  const label = f.tx.kind === 'location' ? 'Date de signature du bail' : 'Date de la transaction (compromis)';
-  return `<div class="date-wrap">${field('tx.tx_date', year ? 'Année de la transaction' : label, { mode: 'numeric', placeholder: year ? 'aaaa' : 'jj/mm/aaaa', max: year ? 4 : 10,
-      hint: year ? 'Date exacte inconnue : seule l’année est enregistrée, aucune date n’est inventée.' : (f.tx.kind === 'location' ? 'Location : date de signature du bail.' : 'Vente : date du compromis (à défaut, de l’acte).') })}
+  const loc = f.tx.kind === 'location';
+  const ev = f.tx.tx_date_event;
+  const label = loc ? 'Date de signature du bail' : ev === 'acte' ? 'Date de l’acte authentique' : ev === 'compromis' ? 'Date du compromis' : 'Date de la vente';
+  const hint = year ? 'Date exacte inconnue : seule l’année est enregistrée, aucune date n’est inventée.'
+    : loc ? 'Location : date de signature du bail.'
+    : ev === 'acte' ? 'Compromis inconnu : la date de l’acte est utilisée, les délais sont calculés jusqu’à l’acte.'
+    : ev === 'compromis' ? 'Date de signature du compromis.' : 'Compromis ou acte : non précisé. Précisez-le pour que les délais soient calculés.';
+  return `<div class="date-wrap">${field('tx.tx_date', year ? (loc ? 'Année de la location' : 'Année de la vente') : label, { mode: 'numeric', placeholder: year ? 'aaaa' : 'jj/mm/aaaa', max: year ? 4 : 10, hint })}
     <div class="seg date-mode" role="radiogroup" aria-label="Précision de la date">
       <button type="button" role="radio" data-dmode="jour" aria-checked="${!year}">Date exacte</button>
-      <button type="button" role="radio" data-dmode="annee" aria-checked="${year}">Année seulement</button></div></div>`;
+      <button type="button" role="radio" data-dmode="annee" aria-checked="${year}">Année seulement</button></div>
+    ${loc ? '' : `<div class="seg date-mode date-event" role="radiogroup" aria-label="Cette date est celle du">
+      <button type="button" role="radio" data-devent="compromis" aria-checked="${ev === 'compromis'}">Compromis</button>
+      <button type="button" role="radio" data-devent="acte" aria-checked="${ev === 'acte'}">Acte (compromis inconnu)</button></div>`}</div>`;
 }
 function priceFields({ asking = true } = {}) {
   return `<div data-show="vente" class="grid-2">
@@ -259,7 +268,8 @@ function commercialBody({ asking = false } = {}) {
       <div id="chg-list" style="display:grid;gap:8px">${chgRows()}</div>
       <button type="button" class="btn btn-secondary" data-act="chg-add" style="justify-self:start">＋ Ajouter un changement de ${loc ? 'loyer' : 'prix'}</button>
       <span class="field-error" data-error="tx.price_changes" hidden></span></div>
-    <div class="grid-2">${field('tx.closing_date', loc ? 'Début du bail (entrée)' : 'Date de l’acte authentique', { mode: 'numeric', placeholder: 'jj/mm/aaaa', max: 10, opt: true })}</div>
+    ${!loc && f.tx.tx_date_event === 'acte' ? '<p class="field-hint" id="closing-na">Date de l’acte : déjà indiquée comme date de la vente (compromis inconnu).</p>'
+      : `<div class="grid-2">${field('tx.closing_date', loc ? 'Début du bail (entrée)' : 'Date de l’acte authentique', { mode: 'numeric', placeholder: 'jj/mm/aaaa', max: 10, opt: true })}</div>`}
     <div class="calc" id="calc" aria-live="polite"></div>`;
 }
 function chgRows() {
@@ -389,11 +399,12 @@ function bind() {
     let v = el.value;
     if (el.dataset.path === 'tx.tx_date' && f.tx.tx_date_precision === 'annee') { v = v.replace(/\D/g, '').slice(0, 4); el.value = v; }
     else if (['tx.tx_date', 'tx.listed_on', 'tx.closing_date'].includes(el.dataset.path)) v = maskDate(el, e);
-    if (el.dataset.path.startsWith('unit.') && f.tx.features_review && !f.tx.review_ok) {
-      f.tx.review_ok = true; const ck = $('#review-ok'); if (ck) ck.checked = true;
-    }
     set(el.dataset.path, v);
     clearError(el.dataset.path);
+    if (el.dataset.path === 'tx.closing_date' && v && f.tx.kind === 'vente' && !f.tx.tx_date_event) {
+      f.tx.tx_date_event = 'compromis';
+      document.querySelectorAll('[data-devent]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.devent === 'compromis')));
+    }
     if (el.dataset.path.startsWith('address.')) onAddressFieldChange(el.dataset.path);
     updatePreview(el.dataset.path);
     updateCalc();
@@ -413,6 +424,12 @@ function bind() {
       saveDraft(); return;
     }
     if (b.dataset.act === 'chg-del') { f.tx.price_changes.splice(Number(b.dataset.i), 1); $('#chg-list').innerHTML = chgRows(); updateCalc(); saveDraft(); return; }
+    if (b.dataset.devent) {
+      if (f.tx.tx_date_event === b.dataset.devent) return;
+      f.tx.tx_date_event = b.dataset.devent;
+      if (b.dataset.devent === 'acte') f.tx.closing_date = ''; // une seule date d'acte
+      clearError('tx.closing_date'); rerenderKeepScroll(); saveDraft(); return;
+    }
     if (b.dataset.dmode) {
       if (f.tx.tx_date_precision === b.dataset.dmode) return;
       const prev = f.tx.tx_date;
@@ -497,7 +514,7 @@ function updateCalc() {
   const iso = (v) => parseDate(v) || null;
   const exact = t.tx_date_precision !== 'annee';
   const tx = {
-    kind: t.kind, tx_date_precision: t.tx_date_precision,
+    kind: t.kind, tx_date_precision: t.tx_date_precision, tx_date_event: t.kind === 'vente' ? t.tx_date_event : null,
     tx_date: exact ? iso(t.tx_date) : (/^\d{4}$/.test(t.tx_date) ? `${t.tx_date}-01-01` : null),
     price: toNum(t.price) || null, rent: toNum(t.rent) || null, asking_price: toNum(t.asking_price) || null, asking_rent: toNum(t.asking_rent) || null,
     listed_on: iso(t.listed_on), closing_date: iso(t.closing_date),
@@ -846,7 +863,9 @@ function buildPayload() {
   const tx = { id: t.id, kind: t.kind, tx_date: isoDate, tx_date_precision: yearOnly ? 'annee' : 'jour', condition: t.condition || null,
     peb: land || type === 'garage' ? null : (t.peb || null), notes: t.notes, photo_id: coverId(), ...feat,
     features_review: t.features_review && !t.review_ok ? t.features_review : null,
-    listed_on: optDate('tx.listed_on', t.listed_on), closing_date: optDate('tx.closing_date', t.closing_date), price_changes: changes };
+    listed_on: optDate('tx.listed_on', t.listed_on), price_changes: changes,
+    closing_date: t.kind === 'vente' && t.tx_date_event === 'acte' ? null : optDate('tx.closing_date', t.closing_date),
+    tx_date_event: t.kind === 'vente' ? (t.tx_date_event || null) : null };
   if (t.kind === 'vente') {
     tx.price = num('tx.price', t.price, { req: true, label: 'le prix réellement obtenu' });
     tx.asking_price = num('tx.asking_price', t.asking_price);

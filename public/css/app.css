@@ -551,3 +551,7 @@ html.lb-open, html.lb-open body { overflow: hidden; }
 .date-mode button { white-space: nowrap; }
 .editor-head h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .layout-switch { font-size: 14px; padding: 0 10px; min-height: 40px; white-space: nowrap; }
+/* Clôture phase 1 : nature de la date d'une vente (compromis / acte), type repris à vérifier */
+.date-event { margin-left: 8px; }
+.detail-kicker .tag-todo { margin-left: 6px; }
+@media (max-width: 480px) { .date-event { margin-left: 0; } }

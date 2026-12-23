@@ -1,7 +1,8 @@
 // Test de la migration de la phase 1 sur une base JETABLE (créée puis supprimée), avec des cas difficiles :
 // lot à une transaction, lot à trois transactions, transaction la plus récente archivée, valeurs inconnues, terrain.
 // Vérifie : rien n'est supprimé, rien n'est inventé, reprises marquées « à vérifier », copie de sécurité des lots,
-// puis qu'un enregistrement ultérieur ne modifie jamais une ancienne transaction.
+// puis qu'un enregistrement ultérieur ne modifie jamais une ancienne transaction ; enfin la migration de clôture
+// (compromis ou acte) : rien n'est modifié ni inventé, contrôles côté serveur.
 // Usage : DB_URL=postgresql://…@127.0.0.1:54322/postgres node tests/migration-phase1.mjs   (base locale uniquement)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -121,6 +122,41 @@ try {
     assert.deepEqual(r.map((x) => x.property_type), ['commerce', 'appartement', 'appartement']);
     const [u] = rows(`select property_type from public.units where id = 'b0000000-0000-4000-8000-000000000002'`);
     assert.equal(u.property_type, 'appartement');
+  });
+  // ---- Clôture de la phase 1 : nature de la date d'une vente (compromis ou acte)
+  const dateActe = files.find((f) => f.includes('date_acte'));
+  psql(testUrl, `update public.transactions set closing_date = '2024-07-15' where id = 'c0000000-0000-4000-8000-000000000001'`);
+  const beforeActe = rows('select * from public.transactions order by id');
+  step('Compromis ou acte : migration de clôture sans rien inventer', () => {
+    psqlFile(testUrl, MIG + dateActe);
+    const after = rows('select * from public.transactions order by id');
+    assert.equal(after.length, beforeActe.length);
+    after.forEach((t, i) => {
+      // updated_at : date technique de modification, mise à jour automatiquement sur la seule vente complétée
+      const { tx_date_event, updated_at, ...rest } = t;
+      const { updated_at: _u, ...prev } = beforeActe[i];
+      assert.deepEqual(rest, prev, `transaction ${t.id} inchangée`);
+      // seule déduction certaine : une vente qui a une date d'acte distincte a une date de compromis
+      assert.equal(tx_date_event, t.id.endsWith('001') ? 'compromis' : null, `nature de la date ${t.id}`);
+    });
+  });
+  step('Compromis ou acte : contrôles côté serveur', () => {
+    const save = (tx) => psql(testUrl, `set role authenticated; set test.uid = '${O}';
+      select public.save_reference(
+        '{"id":"a0000000-0000-4000-8000-000000000001","street":"Rue Fictive","number":"1","postal_code":"6060","localite":"Gilly","commune":"Charleroi","lat":50.42,"lng":4.49}',
+        '{"id":"b0000000-0000-4000-8000-000000000001"}', '${JSON.stringify(tx)}')`);
+    const base = { id: 'c0000000-0000-4000-8000-00000000000a', kind: 'vente', tx_date: '2025-09-01', price: 300000, property_type: 'maison', listed_on: '2025-05-01' };
+    assert.throws(() => save({ ...base, tx_date_event: 'acte', closing_date: '2025-11-01' }), /déjà celle de l’acte/);
+    save({ ...base, tx_date_event: 'acte' });
+    let [t] = rows(`select tx_date_event, closing_date from public.transactions where id = '${base.id}'`);
+    assert.deepEqual(t, { tx_date_event: 'acte', closing_date: null });
+    save({ ...base, tx_date_event: null, closing_date: '2025-11-01' });
+    [t] = rows(`select tx_date_event from public.transactions where id = '${base.id}'`);
+    assert.equal(t.tx_date_event, 'compromis', 'date d’acte distincte : la date de la vente est celle du compromis');
+    save({ ...base, kind: 'location', price: null, rent: 800, tx_date_event: 'acte', closing_date: null });
+    [t] = rows(`select tx_date_event from public.transactions where id = '${base.id}'`);
+    assert.equal(t.tx_date_event, null, 'location : sans objet');
+    assert.throws(() => psql(testUrl, `update public.transactions set tx_date_event = 'acte', closing_date = '2025-12-01' where id = 'c0000000-0000-4000-8000-000000000007'`), /date_event_check/);
   });
 } finally {
   psql(DB_URL, `drop database if exists ${TEST_DB}`);

@@ -84,7 +84,7 @@ async function selectAll(table, columns, modify = (q) => q) {
 }
 
 const TX_LIST = 'id,unit_id,kind,tx_date,tx_date_precision,price,asking_price,rent,charges,asking_rent,condition,peb,photo_id,is_demo,has_notes,created_at,updated_at,'
-  + 'property_type,bedrooms,living_area,land_area,garden,terrace,parking,features_review,listed_on,price_changes,closing_date';
+  + 'property_type,bedrooms,living_area,land_area,garden,terrace,parking,features_review,listed_on,price_changes,closing_date,tx_date_event';
 
 async function listAll() {
   const [addresses, units, txs] = await Promise.all([

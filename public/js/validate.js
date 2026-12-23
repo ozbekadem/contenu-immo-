@@ -124,6 +124,8 @@ export function validateTransaction(t = {}) {
       errors['tx.listed_on'] = `La mise en ${out.kind === 'location' ? 'location' : 'vente'} doit précéder la date de la transaction.`;
     }
   }
+  out.tx_date_event = out.kind === 'vente' && ['compromis', 'acte'].includes(t.tx_date_event) ? t.tx_date_event : null;
+  if (out.closing_date && out.tx_date_event === 'acte') errors['tx.closing_date'] = 'La date de la vente est déjà celle de l’acte : laissez ce champ vide.';
   if (out.closing_date && exact && out.closing_date < out.tx_date) {
     errors['tx.closing_date'] = out.kind === 'location' ? 'Le début du bail ne peut pas précéder sa signature.' : 'L’acte ne peut pas précéder le compromis.';
   }

@@ -41,12 +41,12 @@ function factsHtml(tx) {
 function reviewHtml(tx) {
   const c = toComplete(tx);
   if (c.review === 'reprise') {
-    return `<div class="info-banner review-banner"><span><b>À vérifier</b> · caractéristiques reprises automatiquement de la fiche du lot lors de la mise à jour de l’application.</span>
+    return `<div class="info-banner review-banner"><span><b>À vérifier</b> · type de bien et caractéristiques repris automatiquement de la fiche du lot lors de la mise à jour de l’application.</span>
       <button type="button" class="btn btn-primary" data-act="edit">Vérifier</button></div>`;
   }
   if (c.review === 'inconnue') {
-    return `<div class="info-banner review-banner"><span><b>À vérifier</b> · caractéristiques de l’époque inconnues : seul le type de bien a été repris de la fiche du lot. Rien n’a été inventé.</span>
-      <button type="button" class="btn btn-primary" data-act="edit">Compléter</button></div>`;
+    return `<div class="info-banner review-banner"><span><b>À vérifier</b> · type de bien repris automatiquement de la fiche du lot ; les autres caractéristiques de l’époque sont inconnues. Rien n’a été inventé.</span>
+      <button type="button" class="btn btn-primary" data-act="edit">Vérifier</button></div>`;
   }
   if (c.missing.length) {
     const words = { chambres: 'chambres', surface: 'surface', photos: 'photos' };
@@ -88,7 +88,8 @@ function evolutionHtml(u, tx) {
     }
   }
   const types = store.config.propertyTypes;
-  if (from.property_type !== to.property_type) row('Type de bien', types[from.property_type], types[to.property_type]);
+  const typeOf = (t) => `${types[t.property_type]}${t.features_review ? ' (à vérifier)' : ''}`;
+  if (from.property_type !== to.property_type) row('Type de bien', typeOf(from), typeOf(to));
   const nb = (v) => (v == null ? null : String(v));
   if (from.bedrooms != null || to.bedrooms != null) row('Chambres', nb(from.bedrooms), nb(to.bedrooms));
   if (from.living_area != null || to.living_area != null) row('Surface habitable', m2(from.living_area), m2(to.living_area));
@@ -204,10 +205,10 @@ export async function renderDetail(sel) {
   body.innerHTML = `
     ${sel.fromChooser ? `<button type="button" class="back-link" data-act="chooser">${icons.back}Retour aux ${siblings.length + 1} lots</button>` : ''}
     <div class="detail-head">
-      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u, tx))}</span>
+      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u, tx))}</span>${tx.features_review ? '<span class="tag-todo" title="Type de bien repris automatiquement : à vérifier">Type à vérifier</span>' : ''}
         ${u.is_demo ? '<span class="tag-demo">Démo – données fictives</span>' : ''}</div>
       ${priceBlock(tx)}
-      <div class="detail-sub"><span>${tx.tx_date_precision === 'annee' ? `${verb} en <b>${txDate(tx)}</b> <small>(date exacte inconnue)</small>` : `${verb} le <b>${date(tx.tx_date)}</b>`}</span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
+      <div class="detail-sub"><span>${tx.tx_date_precision === 'annee' ? `${verb} en <b>${txDate(tx)}</b> <small>(date exacte inconnue)</small>` : `${verb} le <b>${date(tx.tx_date)}</b>${tx.kind === 'vente' && tx.tx_date_event === 'acte' ? ' <small>(date de l’acte, compromis inconnu)</small>' : ''}`}</span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
       <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
     </div>
     <div id="detail-gallery">${tx.photo_id ? galleryHtml([{ id: tx.photo_id, room: null }], null) : ''}</div>

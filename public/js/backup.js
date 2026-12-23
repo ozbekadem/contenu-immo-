@@ -193,7 +193,7 @@ export function upgradeTransactions(txs, units, version) {
       bedrooms: isLatest ? u.bedrooms ?? null : null, living_area: isLatest ? u.living_area ?? null : null,
       land_area: isLatest ? u.land_area ?? null : null, garden: isLatest ? u.garden ?? null : null,
       terrace: isLatest ? u.terrace ?? null : null, parking: isLatest ? u.parking ?? null : null,
-      features_review: isLatest ? 'reprise' : 'inconnue', tx_date_precision: 'jour', listed_on: null, price_changes: [], closing_date: null,
+      features_review: isLatest ? 'reprise' : 'inconnue', tx_date_precision: 'jour', listed_on: null, price_changes: [], closing_date: null, tx_date_event: null,
     };
   });
 }
