@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prospect'Immo V2 · maquette interactive</title>
-<meta name="claude:search" content="Maquette interactive d'une application de prospection immobilière : accueil avec les relances du jour, maisons à acheter, mandats à obtenir, carte, agenda et ajout rapide sur le terrain. Interface claire et minimaliste, blanche et bleue, avec grandes photos des maisons, en vue ordinateur et iPhone. Données fictives.">
+<meta name="claude:search" content="Maquette interactive d'une application de prospection immobilière : accueil avec les relances du jour, maisons à acheter, mandats à obtenir, carte, agenda et ajout rapide sur le terrain. Interface colorée (bleu, jaune orangé, vert émeraude) ou sobre au choix, avec grandes photos des maisons, en vue ordinateur et iPhone. Données fictives.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -252,6 +252,68 @@ textarea.note:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-100
 .appicon .badge{position:absolute;right:-6px;top:-6px;background:#FF3B30;color:#fff;font-size:11px;font-weight:700;border-radius:10px;min-width:20px;height:20px;display:grid;place-items:center;padding:0 5px;border:2px solid #fff}
 .empty{padding:36px;text-align:center;color:var(--ink2)}
 
+
+/* ── Thème coloré ── */
+.ki{display:none}
+.vive .frame{--bg:#F2F5FB}
+.vive .side{background:#1D3FB8;border-right:0;color:#fff}
+.vive .brand{color:#fff}
+.vive .logo{background:#fff;color:#1D3FB8}
+.vive .mhead .logo{background:#3563E9;color:#fff}
+.vive .add{background:#FFB020;color:#1b1f2a}
+.vive .add:hover{background:#FFC24D}
+.vive .nav{color:#C9D6FF}
+.vive .nav:hover{background:rgba(255,255,255,.1);color:#fff}
+.vive .nav.on{background:#fff;color:#1D3FB8}
+.vive .nav .n{background:#FF5A5F;color:#fff}
+.vive .top{background:rgba(242,245,251,.9)}
+.vive .hello{background:#3563E9;color:#fff;border-radius:18px;padding:24px 26px;position:relative;overflow:hidden}
+.vive .hello:after{content:"";position:absolute;right:-60px;top:-80px;width:260px;height:260px;border-radius:50%;background:#FFB020;opacity:.9}
+.vive .hello:before{content:"";position:absolute;right:120px;bottom:-90px;width:160px;height:160px;border-radius:50%;background:#2CC69B;opacity:.85}
+.vive .hello>*{position:relative;z-index:1}
+.vive .hello .date,.vive .hello .sub{color:#DCE6FF}
+.vive .kpi{border:0}
+.vive .kpi .ki{display:grid;width:34px;height:34px;border-radius:10px;place-items:center;color:#fff}
+.vive .kpi .l .dot{display:none}
+.vive .k-r{background:#FFE4E4}.vive .k-r .ki{background:#E5484D}.vive .k-r .v{color:#C62E33!important}
+.vive .k-o{background:#FFEBD1}.vive .k-o .ki{background:#F08A24}.vive .k-o .v{color:#B35A00}
+.vive .k-g{background:#D8F3E8}.vive .k-g .ki{background:#0F9D74}.vive .k-g .v{color:#0B7A5A}
+.vive .k-b{background:#DFE8FD}.vive .k-b .ki{background:#3563E9}.vive .k-b .v{color:#2148C0}
+.vive .kpi.on{box-shadow:0 0 0 2px var(--ink)}
+.vive .chip.on{background:#3563E9;border-color:#3563E9}
+.vive [data-gf=appeler].on{background:#3563E9;border-color:#3563E9}
+.vive [data-gf=verifier].on{background:#0E9AA7;border-color:#0E9AA7}
+.vive [data-gf=repasser].on{background:#F08A24;border-color:#F08A24}
+.vive [data-gf=rechercher].on{background:#D9467A;border-color:#D9467A}
+.vive [data-gf=completer].on{background:#C99A06;border-color:#C99A06}
+.vive .todo-item{border-left:4px solid var(--gc,#3563E9)}
+.vive .todo-item .act svg,.vive .pcard .act svg{width:24px;height:24px;padding:5px;border-radius:7px;background:var(--gc,#3563E9);color:#fff;stroke-width:2.2}
+.vive [data-g=appeler]{--gc:#3563E9}.vive [data-g=verifier]{--gc:#0E9AA7}.vive [data-g=repasser]{--gc:#F08A24}.vive [data-g=rechercher]{--gc:#D9467A}.vive [data-g=completer]{--gc:#C99A06}.vive [data-g=offre]{--gc:#0F9D74}.vive [data-g=rdv]{--gc:#2148C0}.vive [data-g=courrier]{--gc:#6B7A90}
+.vive .pcard[data-t=achat] .pbody{border-top:4px solid #0F9D74}
+.vive .pcard[data-t=mandat] .pbody{border-top:4px solid #3563E9}
+.vive .pcard[data-t=achat] .price{background:#0F9D74}
+.vive .pcard[data-t=mandat] .price{background:#3563E9}
+.vive .ph .over .tag.t-achat{background:#0F9D74;color:#fff}
+.vive .ph .over .tag.t-mandat{background:#3563E9;color:#fff}
+.vive .pfoot .btn:first-child:not([disabled]){background:#E1F5EC;border-color:#BFE8D6;color:#0B7A5A}
+.vive .next{background:#3563E9;border-color:#3563E9;color:#fff}
+.vive .next .tiny,.vive .next .muted{color:#DCE6FF!important}
+.vive .next b{color:#FFD27A!important}
+.vive .next .btn.pri{background:#FFB020;border-color:#FFB020;color:#1b1f2a}
+.vive .next .btn:not(.pri){background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.3);color:#fff}
+.vive .panel h2 svg{color:#3563E9}
+.vive .qa .btn svg{color:#3563E9}
+.vive .qa .btn:first-child svg{color:#0F9D74}
+.vive .day.on{background:#3563E9;border-color:#3563E9}
+.vive .day .dots i{background:#F08A24}
+.vive .tool .ci{background:#DFE8FD;color:#3563E9}
+.vive .mapwrap{background:#E4F0DC}
+.vive .fab{background:#FFB020;color:#1b1f2a;box-shadow:0 10px 24px -8px rgba(240,138,36,.7)}
+.vive .tab.on{color:#1D3FB8}
+.vive .tab.on svg{background:#DFE8FD;border-radius:10px;padding:3px;width:30px;height:30px;margin:-4px 0}
+.vive .choice .ci{filter:saturate(1.3)}
+@container (max-width:760px){.vive .hello{padding:18px;margin-top:4px}.vive .hello:after{width:170px;height:170px;right:-70px;top:-70px}.vive .hello:before{display:none}}
+
 /* ── Mobile (selon la largeur du cadre) ── */
 @container (max-width:760px){
   .side,.top{display:none}
@@ -303,10 +365,14 @@ textarea.note:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-100
 </style>
 </head>
 <body>
-<div class="stage" id="stage">
+<div class="stage vive" id="stage">
   <div class="bar">
     <b>Prospect'Immo V2</b><span>Maquette interactive · données fictives</span>
     <span class="sp"></span>
+    <div class="seg" role="group" aria-label="Style">
+      <button id="t-vive" class="on">Coloré</button>
+      <button id="t-sobre">Sobre</button>
+    </div>
     <div class="seg" role="group" aria-label="Affichage">
       <button id="d-desk" class="on">Ordinateur</button>
       <button id="d-phone">iPhone</button>
@@ -466,7 +532,7 @@ function searchResults(){
 }
 function todoItem(d){
   const a=A[d.action.t];
-  return `<div class="todo-item" data-open="${d.id}">${img(d)}<div class="t"><div class="row wrap" style="gap:6px">${dueTag(d.action.o)}${typeTag(d)}${d.pin?`<span class="tag t-plus">${ic('pin')}Épinglé</span>`:''}</div><div class="a">${esc(d.rue)}, ${esc(d.commune)}</div><div class="act">${ic(a.i)}${a.l}${d.action.q?' · '+esc(d.action.q):''}</div></div>
+  return `<div class="todo-item" data-g="${d.action.t}" data-open="${d.id}">${img(d)}<div class="t"><div class="row wrap" style="gap:6px">${dueTag(d.action.o)}${typeTag(d)}${d.pin?`<span class="tag t-plus">${ic('pin')}Épinglé</span>`:''}</div><div class="a">${esc(d.rue)}, ${esc(d.commune)}</div><div class="act">${ic(a.i)}${a.l}${d.action.q?' · '+esc(d.action.q):''}</div></div>
   <div class="row qb">${d.action.t==='appeler'&&d.prop?.t?`<button class="btn sm" data-call="${d.id}">${ic('phone')}Appeler</button>`:''}<button class="btn sm" data-done="${d.id}">${ic('check')}Fait</button></div></div>`;
 }
 const GROUPS=[['tout','Tout'],['appeler','Appels'],['verifier','Annonces'],['repasser','Maisons à revisiter'],['rechercher','Propriétaires'],['completer','À compléter'],['autres','Autres']];
@@ -482,10 +548,10 @@ const VIEWS={
   const soon=sortP(act.filter(d=>d.action.o>0&&d.action.o<=7)).sort((x,y)=>x.action.o-y.action.o);
   return `<div class="hello"><div><div class="date">${JOURS_L[TODAY.getDay()][0].toUpperCase()+JOURS_L[TODAY.getDay()].slice(1)} ${TODAY.getDate()} ${MOIS_L[TODAY.getMonth()]}</div><h1>Bonjour Adem</h1><p class="sub">Aujourd'hui : ${phr.join(', ').replace(/, ([^,]*)$/,' et $1')}.</p></div></div>
   <div class="kpis">
-   <button class="card kpi ${S.kf==='retard'?'on':''}" data-kf="retard"><span class="l"><i class="dot" style="background:var(--red)"></i>Relances en retard</span><span class="v" style="color:var(--red)">${ret.length}</span></button>
-   <button class="card kpi ${S.kf==='auj'?'on':''}" data-kf="auj"><span class="l"><i class="dot" style="background:var(--orange)"></i>Actions du jour</span><span class="v">${auj.length}</span></button>
-   <button class="card kpi" data-go="achat"><span class="l"><i class="dot" style="background:var(--green)"></i>Maisons à acheter</span><span class="v">${actifs('achat').length}</span></button>
-   <button class="card kpi" data-go="mandat"><span class="l"><i class="dot" style="background:var(--blue)"></i>Mandats potentiels</span><span class="v">${actifs('mandat').length}</span></button>
+   <button class="card kpi k-r ${S.kf==='retard'?'on':''}" data-kf="retard"><span class="ki">${ic('triangle-alert')}</span><span class="l"><i class="dot" style="background:var(--red)"></i>Relances en retard</span><span class="v" style="color:var(--red)">${ret.length}</span></button>
+   <button class="card kpi k-o ${S.kf==='auj'?'on':''}" data-kf="auj"><span class="ki">${ic('clock')}</span><span class="l"><i class="dot" style="background:var(--orange)"></i>Actions du jour</span><span class="v">${auj.length}</span></button>
+   <button class="card kpi k-g" data-go="achat"><span class="ki">${ic('house-plus')}</span><span class="l"><i class="dot" style="background:var(--green)"></i>Maisons à acheter</span><span class="v">${actifs('achat').length}</span></button>
+   <button class="card kpi k-b" data-go="mandat"><span class="ki">${ic('file-signature')}</span><span class="l"><i class="dot" style="background:var(--blue)"></i>Mandats potentiels</span><span class="v">${actifs('mandat').length}</span></button>
   </div>
   <div class="sec-h"><h2>${S.kf==='retard'?'Relances en retard':S.kf==='auj'?'Actions du jour':'À traiter maintenant'} <span class="muted" style="font-weight:500">· ${list.length}</span></h2>${S.kf?`<button class="btn sm" data-kf="">${ic('x')}Tout afficher</button>`:''}</div>
   <div class="filters">${GROUPS.map(([k,l])=>{const n=k==='tout'?dus.length:cnt(k);return n||k==='tout'?`<button class="chip ${S.gf===k?'on':''}" data-gf="${k}">${l} <span class="c">${n}</span></button>`:''}).join('')}</div>
@@ -517,7 +583,7 @@ function listView(t){
 }
 function pcard(d){
   const a=A[d.action.t];
-  return `<article class="card pcard" data-open="${d.id}"><div class="ph">${img(d,0,'')}<div class="over">${d.type==='mandat'?`<span class="tag t-mandat">${esc(d.inter?.k==='agence'?'Agence':d.inter?.k==='notaire'?'Notaire':'Particulier')}</span>`:`<span class="tag t-achat">${esc(d.statut)}</span>`}</div>${d.prix?`<span class="price">${euro(d.prix)}</span>`:''}<button class="pinb ${d.pin?'on':''}" data-pin="${d.id}" aria-label="${d.pin?'Désépingler':'Épingler'}">${ic(d.pin?'pin':'pin')}</button></div>
+  return `<article class="card pcard" data-t="${d.type}" data-g="${d.action.t}" data-open="${d.id}"><div class="ph">${img(d,0,'')}<div class="over">${d.type==='mandat'?`<span class="tag t-mandat">${esc(d.inter?.k==='agence'?'Agence':d.inter?.k==='notaire'?'Notaire':'Particulier')}</span>`:`<span class="tag t-achat">${esc(d.statut)}</span>`}</div>${d.prix?`<span class="price">${euro(d.prix)}</span>`:''}<button class="pinb ${d.pin?'on':''}" data-pin="${d.id}" aria-label="${d.pin?'Désépingler':'Épingler'}">${ic(d.pin?'pin':'pin')}</button></div>
   ${d.notes?`<div class="notes-pop"><b>Notes</b>${esc(d.notes)}</div>`:''}
   <div class="pbody"><div class="addr">${esc(d.rue)}</div><div class="tiny">${esc(d.cp)} ${esc(d.commune)} · ${anc(d)}</div>
   <div class="act" style="margin-top:4px;color:${dueColor(d.action.o)}">${ic(a.i)}<span style="color:var(--ink)">${a.l}</span><span style="margin-left:auto">${d.action.o<0?`retard ${-d.action.o} j`:d.action.o===0?"aujourd'hui":fdate(d.action.o)}</span></div></div>
@@ -694,10 +760,14 @@ app.addEventListener('input',e=>{
 });
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){const n=document.getElementById('gq');if(n){e.preventDefault();n.focus()}}if(e.key==='Escape'&&S.sheet){S.sheet=null;render()}});
 const stage=document.getElementById('stage');
+const q=new URLSearchParams(location.search);
 const setDev=p=>{stage.classList.toggle('phone',p);document.getElementById('d-phone').classList.toggle('on',p);document.getElementById('d-desk').classList.toggle('on',!p);LS('dev',p?'phone':'desk')};
 document.getElementById('d-desk').onclick=()=>setDev(false);
+const setTh=v=>{stage.classList.toggle('vive',v);document.getElementById('t-vive').classList.toggle('on',v);document.getElementById('t-sobre').classList.toggle('on',!v);LS('theme',v?'vive':'sobre')};
+document.getElementById('t-vive').onclick=()=>setTh(true);
+document.getElementById('t-sobre').onclick=()=>setTh(false);
+if(q.get('theme')==='sobre'||(!q.get('theme')&&LS('theme')==='sobre'))setTh(false);
 document.getElementById('d-phone').onclick=()=>setDev(true);
-const q=new URLSearchParams(location.search);
 if(q.get('dev')==='phone'||(!q.get('dev')&&LS('dev')==='phone'))setDev(true);
 if(location.hash.length>1&&VIEWS[location.hash.slice(1)])S.view=location.hash.slice(1);
 addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(VIEWS[h]&&h!=='dossier')go(h)});
