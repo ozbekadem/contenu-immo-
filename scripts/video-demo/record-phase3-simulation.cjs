@@ -1,6 +1,6 @@
-// Vidéo de présentation AVANT développement de la phase 3 (simulation) → segments MP4 1920 × 1080.
-// N'ajoute rien à l'application : la synthèse statistique est un PROTOTYPE superposé (proto-synthese.js, mêmes styles)
-// qui calcule réellement les chiffres sur les biens fictifs affichés. Base Supabase LOCALE, données fictives.
+// Vidéo de présentation AVANT développement de la phase 3 révisée (mes ventes / marché, biens similaires) → segments MP4 1920 × 1080.
+// N'ajoute rien à l'application : la phase 3 est un PROTOTYPE superposé (proto-phase3.js, mêmes styles)
+// qui filtre et calcule réellement sur les biens fictifs affichés. Base Supabase LOCALE, données fictives.
 // Usage : node record-phase3-simulation.cjs <sortie> [prep]
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -15,6 +15,8 @@ const USER = 'proprio@exemple.test', PASS = 'Essai-MyPinMap-2026';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const MK_CSS = /const CSS = `([\s\S]*?)`;/.exec(fs.readFileSync(path.join(__dirname, '../maquettes/maquettes.cjs'), 'utf8'))[1];
 let PROTO = false;
+// Références « du marché » de la simulation (biens fictifs que je n'ai pas vendus moi-même)
+const MARKET = ['Rue de l’Oseraie 12', 'Rue du Fayt 4', 'Rue Sart-Allet 27', 'Rue de la Poudrière 52', 'Rue Émile Vandervelde 15', 'Chaussée de Bruxelles 210', 'Rue de Heigne 5', 'Rue de la Villette 60', 'Avenue Meurée 8', 'Rue Pirotia 25', 'Rue Houtart 33'];
 fs.mkdirSync(OUTDIR, { recursive: true });
 
 (async () => {
@@ -49,8 +51,8 @@ fs.mkdirSync(OUTDIR, { recursive: true });
     await f.click('#login-form button[type=submit]'); await f.waitForSelector('#app:not([hidden])');
   }
   const inject = async () => {
-    await f.addScriptTag({ type: 'module', content: `import { install } from '/proto-synthese.js'; install(${JSON.stringify({ mkCss: MK_CSS, ribbon: 'Maquette <i>·</i> synthèse statistique <i>·</i> données fictives' })});` });
-    await f.waitForFunction(() => window.__mkStats, null, { timeout: 10000 });
+    await f.addScriptTag({ type: 'module', content: `import { install } from '/proto-phase3.js'; install(${JSON.stringify({ mkCss: MK_CSS, ribbon: 'Maquette <i>·</i> mes ventes et marché <i>·</i> données fictives', market: MARKET })});` });
+    await f.waitForFunction(() => window.__mk3, null, { timeout: 10000 });
     await wait(300);
   };
   // ---------- Préparation hors caméra (une fois) : biens FICTIFS supplémentaires, base locale
@@ -148,104 +150,112 @@ fs.mkdirSync(OUTDIR, { recursive: true });
   const searchGilly = async () => {
     await type('#search-input', 'Gilly', 300);
     await f.waitForSelector('#suggestions .sugg-tag.localite');
+    await f.waitForFunction(() => !/Recherche des adresses/.test(document.querySelector('#suggestions')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+    await wait(400);
     await tap('#suggestions .sugg:has(.sugg-tag.localite)', 1800);
   };
   const listFull = async () => { if (mobile) { await f.evaluate(() => document.querySelector('#results').setAttribute('data-state', 'full')); await wait(500); } };
   const BOX = 'display:block;background:#1d4550;border:2px solid #2f5f6b;border-radius:14px;padding:14px 18px;text-align:left';
   const PERF = JSON.parse(process.env.MPM_PERF || '{}');
-  const openFilters = async () => { await tap('#more-filters-btn', 900); };
-  const closeFilters = async () => { await tap('#filters-panel [data-close]', 900); };
-  const kpi = (i) => `#mk-stats .mk-kpi:nth-child(${i})`;
+  const pin = (street) => `.leaflet-marker-icon[title="${street}"]`;
+  const searchClient = async () => {
+    await type('#search-input', 'Rue Pirotia 20 Gilly', 300);
+    await f.waitForSelector('#suggestions .sugg:has(.sugg-tag:text("Autour"))', { timeout: 20000 });
+    await f.waitForFunction(() => !/Recherche des adresses/.test(document.querySelector('#suggestions')?.textContent || ''), null, { timeout: 15000 }).catch(() => {});
+    await wait(400);
+    await tap('#suggestions .sugg:has(.sugg-tag:text("Autour")) >> nth=0', 2000);
+  };
 
   // ================= Ouverture
   await rec();
-  await card(`<div><img src="/icons/icon.svg" alt=""><h1>MyPinMap · phase 3</h1><div class="tag">Synthèse statistique et liste rapide · présentation avant développement</div>
-    <p>La synthèse montrée ici est une <b>maquette superposée</b> à l’application réelle : elle calcule vraiment les chiffres sur les biens affichés.<br>Toutes les transactions sont fictives. Rien n’est encore développé.</p></div>`);
-  await wait(7500);
+  await card(`<div><img src="/icons/icon.svg" alt=""><h1>MyPinMap · phase 3</h1><div class="tag">Mes ventes d’abord, le marché en repère · présentation avant développement</div>
+    <p>Chez le client : montrer <b>ce que j’ai vendu</b> autour de chez lui, pour des biens <b>similaires au sien</b>.<br>Les prix du marché restent discrets et ne se mélangent pas à mes ventes.</p>
+    <p style="font-size:17px">Maquette superposée à l’application réelle · toutes les transactions sont fictives · rien n’est encore développé</p></div>`);
+  await wait(8000);
   await card('');
-  await cap('1', 'Aujourd’hui · Gilly : 17 références, mais aucun chiffre d’ensemble<small>Pour connaître le prix médian ou le prix au m², il faut ouvrir les fiches une à une et calculer soi-même.</small>');
+  await cap('1', 'Aujourd’hui · Gilly : mes ventes et les autres références se mélangent<small>Mêmes repères, mêmes fiches : impossible de distinguer d’un coup d’œil ce que j’ai vendu moi-même.</small>');
   await searchGilly();
-  await point('#results-count', 2500);
-  await f.locator('#results-list').evaluate((el) => el.scrollBy({ top: 500, behavior: 'smooth' })); await wait(2200);
-  await f.locator('#results-list').evaluate((el) => el.scrollTo({ top: 0, behavior: 'smooth' })); await wait(1200);
+  await f.evaluate(async () => (await import('/js/map.js')).getMap().flyTo([50.4262, 4.4968], 16, { duration: 1.2 })); await wait(2500);
+  await point('#map', 3500);
   await hide();
   await segment('a10-aujourdhui');
 
-  // ================= Maquette : synthèse en tête de liste
+  // ================= Maquette : deux familles bien distinctes
   PROTO = true; await loadApp(); await rec();
-  await cap('2', 'Maquette · « Synthèse de la sélection » en tête de la liste<small>Calculée sur les résultats affichés : la recherche, les filtres et le rayon en cours.</small>');
+  await cap('2', 'Maquette · mes ventes en couleur, le marché en gris<small>Repère plein rouge (ventes) ou bleu (locations) pour mes transactions ; repère blanc à contour gris pour les références du marché.</small>');
   await searchGilly();
-  await point('#mk-stats .mk-h', 2600);
-  await cap('2', 'Prix médian, moyen, minimum – maximum<small>Chaque chiffre indique sur combien de ventes il est calculé.</small>');
-  await point(kpi(1), 2600); await point(kpi(2), 2000); await point(kpi(3), 2400);
-  await cap('2', 'Prix médian au m² : seulement les ventes dont la surface est connue<small>Ici 11 ventes sur 13 : le terrain et la maison sans surface sont exclus du calcul, jamais estimés.</small>');
-  await point(kpi(4), 4200);
-  await cap('2', 'Commercialisation : écart demandé → obtenu et délai de vente<small>Calculés à partir de l’historique encodé (phase 1) ; seulement quand les deux dates ou les deux prix sont connus.</small>');
-  await point(kpi(5), 3200); await point(kpi(6), 3600);
-  await cap('2', 'Par type de bien : maisons, appartements, terrains… ne se mélangent pas<small>Le terrain à 69 000 € fait baisser le minimum : le détail par type le montre aussitôt.</small>');
-  await point('#mk-stats .mk-types', 4500);
-  await cap('2', 'Ce qui est inclus ou exclu est toujours écrit<small>Vente antérieure d’un même bien, surfaces inconnues, dates à l’année seule. Des repères, jamais une estimation automatique.</small>');
-  await point('#mk-stats .mk-note', 5000);
+  await f.evaluate(async () => (await import('/js/map.js')).getMap().flyTo([50.4262, 4.4968], 16, { duration: 1.2 })); await wait(2200);
+  await point(pin('Rue Pirotia 43'), 3000);
+  await point(pin('Rue Sart-Allet 27'), 3500);
+  await cap('2', 'Dans la liste aussi : la mention « Marché » et une fiche plus discrète');
+  await point('#results-list .ref.mk-mref', 3500);
   await hide();
-  await segment('b10-synthese');
+  await segment('b10-distinction');
 
   await rec();
-  await cap('3', 'Locations : loyer médian et moyen hors charges, loyer au m², délai de location');
-  await tap('#mk-stats [data-tab=location]', 1500);
-  await point(kpi(1), 2200); await point(kpi(4), 2600); await point(kpi(6), 2800);
-  await tap('#mk-stats [data-tab=vente]', 1200);
+  await cap('3', 'Un appui : « Mes ventes », « Marché » ou « Tout »<small>Devant le client, je n’affiche que mes ventes ; le marché reste à un appui.</small>');
+  await tap('#mk3-top [data-origin=mine]', 2800);
+  await point('#map', 2500);
+  await tap('#mk3-top [data-origin=market]', 2800);
+  await point('#map', 2200);
+  await tap('#mk3-top [data-origin=all]', 1600);
+  await cap('3', 'Prix du marché : 3 chiffres seulement, hors mes ventes<small>Nombre de références, prix médian, prix médian au m². Rien de plus.</small>');
+  await point('#mk3-market', 4500);
   await hide();
-  await segment('b20-locations');
+  await segment('b20-bascule');
+
+  // ================= Chez le client : biens similaires
+  await rec();
+  await cap('4', 'Chez le client, Rue Pirotia 20 : recherche autour de son adresse');
+  await f.click('#search-clear').catch(() => {}); await wait(500);
+  await searchClient();
+  await cap('4', '« Biens similaires au bien du client »<small>J’indique ce que je sais de sa maison : type, chambres, surface. Le reste peut rester vide.</small>');
+  await tap('[data-mk3=sim]', 1200);
+  await tap('#mk3-simpanel [data-b="1"]', 700);
+  await tap('#mk3-simpanel [data-b="-1"]', 700);
+  await point('#mk3-simpanel p:last-of-type', 2500);
+  await tap('#mk3-simpanel [data-go]', 2200);
+  await cap('4', 'Seules les ventes comparables restent : même type, 2 à 4 chambres, 98 à 163 m²<small>Mes ventes en couleur, le marché en gris, et les prix du marché de ces seuls biens similaires.</small>');
+  await point('#mk3-top .mk3-sim', 3000);
+  await point('#mk3-market', 3000);
+  await point('#map', 2500);
+  await hide();
+  await segment('c10-similaires');
 
   await rec();
-  await cap('4', 'Elle se recalcule à chaque filtre : « Ventes » puis « Maison »<small>Les chiffres changent instantanément ; le nombre de ventes concernées aussi.</small>');
-  await tap('#kind-seg [data-kind=vente]', 1800);
-  await openFilters();
-  await tap('#filters-panel [data-type=maison]', 900);
-  await closeFilters();
-  await point(kpi(1), 2600); await point(kpi(4), 2600);
-  await cap('4', 'Période : « 12 derniers mois »<small>Les ventes plus anciennes (2018, 2019, 2024) sortent du calcul.</small>');
-  await openFilters();
-  await tap('#filters-panel [data-period="12m"]', 900);
-  await closeFilters();
-  await point('#mk-stats .mk-grid', 3500);
-  await cap('4', 'Toute la commune de Charleroi : Gilly, Jumet, Marcinelle…<small>Plus de références, même calcul.</small>');
-  await tap('#context [data-act=whole-commune]', 2200);
-  await point('#mk-stats .mk-grid', 3500);
-  await point('#mk-stats .mk-note', 3000);
+  await cap('5', 'Je montre au client MA vente la plus proche : Rue Pirotia 10, à 30 m<small>La fiche, les photos et l’historique de commercialisation, comme aujourd’hui.</small>');
+  await tap('#mk3-top [data-origin=mine]', 2200);
+  await tap('#results-list .ref:has-text("Pirotia 10")', 2500);
+  await f.waitForFunction(() => [...document.querySelectorAll('#sheet img')].some((i) => i.complete && i.naturalWidth > 0), null, { timeout: 15000 }).catch(() => {});
+  await point('#sheet .detail-price', 3500);
   await hide();
-  await segment('b30-filtres');
-
-  await rec();
-  await cap('5', 'Peu de références : un avertissement s’affiche<small>Ici les seuls terrains : 1 vente. Le prix au m² n’est pas calculé (surface habitable non pertinente).</small>');
-  await openFilters();
-  await tap('#filters-panel [data-type=maison]', 600);
-  await tap('#filters-panel [data-type=terrain]', 600);
-  await tap('#filters-panel [data-period=""]', 600);
-  await closeFilters();
-  await point('#mk-stats .mk-warn', 4000);
-  await point(kpi(4), 2500);
-  await hide();
-  await segment('b40-peu');
+  await segment('c20-fiche');
 
   // ================= Smartphone
   await mode('mobile'); await rec();
-  await sd('6 · maquette', 'Smartphone : version compacte', 'Les 4 chiffres principaux et l’écart demandé → obtenu. <b>« Voir tout »</b> déplie le délai, le détail par type et ce qui est exclu.');
-  await searchGilly();
+  await sd('6 · maquette', 'Smartphone, chez le client', 'Recherche autour de son adresse, puis <b>« Biens similaires »</b>.');
+  await searchClient();
   await listFull();
-  await wait(2500);
-  await tap('#mk-stats [data-mk=more]', 1500);
-  await f.locator('#results-list').evaluate((el) => el.scrollBy({ top: 330, behavior: 'smooth' })); await wait(3200);
-  await f.locator('#results-list').evaluate((el) => el.scrollTo({ top: 0, behavior: 'smooth' })); await wait(1200);
-  await sd('6 · maquette', 'Ventes ou locations', 'Un appui suffit pour passer des ventes aux locations.');
-  await tap('#mk-stats [data-tab=location]', 3500);
+  await tap('[data-mk3=sim]', 1200);
+  await tap('#mk3-simpanel [data-go]', 2000);
+  await sd('6 · maquette', 'Mes ventes similaires d’abord', 'Le prix du marché en 3 chiffres, puis mes ventes comparables autour de chez lui.');
+  await wait(3500);
+  await sd('6 · maquette', 'Sur la carte', 'Mes ventes en couleur, le marché en gris discret : rien ne se mélange.');
+  await tap('#results-head', 2500).catch(() => {});
+  await f.evaluate(() => document.querySelector('#results').setAttribute('data-state', 'peek')); await wait(3500);
   await hide();
-  await segment('c10-smartphone');
+  await segment('d10-smartphone');
 
-  // ================= Liste rapide : mesures réelles
+  // ================= Encodage, liste rapide, questions
   await mode('desktop'); await rec();
+  await card(`<div style="max-width:1150px;text-align:left"><div class="tag" style="text-align:center">Encodage : toujours manuel, un seul choix en plus</div><h1 style="font-size:36px;text-align:center">« Ma vente » ou « Référence du marché »</h1>
+    <div style="margin-top:18px;display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:19px">
+      <span style="${BOX}"><b style="color:#F2B84B">Ma vente / ma location</b><br>Ce que j’ai réalisé moi-même. Repère en couleur. C’est le cas de toutes les fiches existantes.</span>
+      <span style="${BOX}"><b style="color:#F2B84B">Référence du marché</b><br>Une vente d’une autre agence, connue par le notaire ou une connaissance. Repère gris. Photos facultatives.</span>
+    </div><p style="text-align:center">Un interrupteur en tête du formulaire et de l’encodage rapide ; modifiable à tout moment. Aucune importation.</p></div>`);
+  await wait(11000);
   const row = (l, a, b, ok) => `<tr><td style="padding:8px 14px;text-align:left">${l}</td><td style="padding:8px 14px">${a}</td><td style="padding:8px 14px;color:${ok ? '#9be3b5' : '#F2B84B'};font-weight:700">${b}</td></tr>`;
-  await card(`<div style="max-width:1200px"><div class="tag">Liste rapide · test de charge réel, 5 000 transactions fictives</div><h1 style="font-size:38px">L’affichage progressif est déjà en place depuis la phase 1</h1>
+  await card(`<div style="max-width:1200px"><div class="tag">Liste rapide · test de charge réel, 5 000 transactions fictives</div><h1 style="font-size:38px">Filtres et fiches : déjà rapides</h1>
     <table style="margin:18px auto 0;font-size:20px;border-collapse:collapse;background:#1d4550;border-radius:14px">
       <tr style="color:#9fb6bb"><td style="padding:8px 14px"></td><td style="padding:8px 14px">Ordinateur</td><td style="padding:8px 14px">iPhone ralenti ×4, 4G</td></tr>
       ${row('Changer de filtre', PERF.dFiltre, PERF.mFiltre, true)}
@@ -253,17 +263,17 @@ fs.mkdirSync(OUTDIR, { recursive: true });
       ${row('Ouvrir une fiche', PERF.dFiche, PERF.mFiche, true)}
       ${row('Ouverture de MyPinMap', PERF.dOuv, PERF.mOuv + ' · objectif sous 4 s', false)}
     </table>
-    <p>Filtres, recherche et fiches restent rapides avec 5 000 transactions. <b>Reste à améliorer : l’ouverture sur smartphone</b>, à cause du volume de données téléchargé. C’est la partie « liste rapide » de la phase 3.</p></div>`);
-  await wait(13000);
-  await card(`<div style="max-width:1150px;text-align:left"><div class="tag" style="text-align:center">À valider avant le développement</div><h1 style="font-size:36px;text-align:center">Vos choix pour la phase 3</h1>
+    <p>Reste à accélérer <b>l’ouverture sur smartphone</b> avec beaucoup de transactions.</p></div>`);
+  await wait(11000);
+  await card(`<div style="max-width:1150px;text-align:left"><div class="tag" style="text-align:center">À valider avant le développement</div><h1 style="font-size:36px;text-align:center">Vos derniers choix</h1>
     <div style="margin-top:18px;display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:19px">
-      <span style="${BOX}"><b style="color:#F2B84B">1. Les chiffres affichés</b><br>Ceux de cette maquette vous conviennent-ils ? À ajouter ou à retirer ?</span>
-      <span style="${BOX}"><b style="color:#F2B84B">2. Ventes antérieures d’un même bien</b><br>Comptées dans la synthèse (proposé), ou seulement la plus récente ?</span>
-      <span style="${BOX}"><b style="color:#F2B84B">3. Types mélangés</b><br>Garder le détail par type (proposé), ou exclure terrains et garages des prix ?</span>
+      <span style="${BOX}"><b style="color:#F2B84B">1. À l’ouverture</b><br>Afficher « Tout » (proposé) ou seulement « Mes ventes » ?</span>
+      <span style="${BOX}"><b style="color:#F2B84B">2. Biens similaires</b><br>±1 chambre et surface ±25 % : est-ce la bonne tolérance ?</span>
+      <span style="${BOX}"><b style="color:#F2B84B">3. Surface inconnue</b><br>Une de mes ventes sans surface : l’exclure des similaires (proposé) ?</span>
       <span style="${BOX}"><b style="color:#F2B84B">4. Ouverture rapide</b><br>Objectif : moins de 4 s sur smartphone avec 5 000 transactions</span>
-    </div><p style="text-align:center">Détails, règles de calcul et questions : document « MyPinMap-phase3-specification ».</p></div>`);
+    </div><p style="text-align:center">Détails : document « MyPinMap-phase3-specification ».</p></div>`);
   await wait(12000);
-  await card(`<div><img src="/icons/icon.svg" alt=""><h1>Phase 3 · présentation</h1><div class="tag">Aucun développement avant votre validation</div>
+  await card(`<div><img src="/icons/icon.svg" alt=""><h1>Phase 3 · présentation révisée</h1><div class="tag">Aucun développement avant votre validation</div>
     <p>Design, couleurs et encodage manuel inchangés. Données fictives uniquement.</p></div>`);
   await wait(6000);
   await segment('z99-fin');
