@@ -73,26 +73,65 @@ async function currentUser() {
   return data.session?.user || null;
 }
 
-// Lit toutes les lignes d'une table, par pages de 1000
+// Lit toutes les lignes d'une table, par pages de 1000. Phase 3 (ouverture rapide) : la première page donne le
+// nombre total de lignes, les pages suivantes sont demandées en parallèle (4 à la fois) au lieu d'une par une.
+const PAGE = 1000;
 async function selectAll(table, columns, modify = (q) => q) {
-  const out = [];
-  for (let from = 0; ; from += 1000) {
-    const { data } = await run(() => modify(sb.from(table).select(columns)).order('id').range(from, from + 999));
-    out.push(...data);
-    if (data.length < 1000) return out;
+  const page = (from, opts) => run(() => modify(sb.from(table).select(columns, opts)).order('id').range(from, from + PAGE - 1));
+  const first = await page(0, { count: 'exact' });
+  const total = first.count ?? first.data.length;
+  if (first.data.length < PAGE || total <= PAGE) return first.data;
+  const froms = [];
+  for (let from = PAGE; from < total; from += PAGE) froms.push(from);
+  const pages = new Array(froms.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(4, froms.length) }, async () => {
+    while (next < froms.length) { const i = next++; pages[i] = (await page(froms[i])).data; }
+  }));
+  const out = first.data.concat(...pages);
+  // des fiches ajoutées pendant la lecture (autre appareil) : lire la fin pour ne rien perdre
+  if (pages.length && pages[pages.length - 1].length === PAGE) {
+    for (let from = froms[froms.length - 1] + PAGE; ; from += PAGE) {
+      const { data } = await page(from);
+      out.push(...data);
+      if (data.length < PAGE) break;
+    }
   }
+  return out;
 }
 
 const TX_LIST = 'id,unit_id,kind,tx_date,tx_date_precision,price,asking_price,rent,charges,asking_rent,condition,peb,photo_id,is_demo,has_notes,created_at,updated_at,'
-  + 'property_type,bedrooms,living_area,land_area,garden,terrace,parking,features_review,listed_on,price_changes,closing_date,tx_date_event';
+  + 'property_type,bedrooms,living_area,land_area,garden,terrace,parking,features_review,listed_on,price_changes,closing_date,tx_date_event,origin';
+
+// Phase 3 (ouverture rapide) : toute la liste en une réponse compacte, voir list_references() dans la base.
+// L'ordre des valeurs suit exactement celui de la fonction SQL.
+const A_COLS = ['id', 'street', 'number', 'postal_code', 'localite', 'commune', 'commune_ins', 'lat', 'lng', 'position_source', 'is_demo'];
+const U_COLS = ['id', 'address_id', 'label', 'property_type', 'bedrooms', 'living_area', 'land_area', 'garden', 'terrace', 'parking', 'is_demo', 'updated_at'];
+const T_COLS = ['id', 'unit_id', 'kind', 'tx_date', 'tx_date_precision', 'price', 'asking_price', 'rent', 'charges', 'asking_rent', 'condition', 'peb',
+  'photo_id', 'is_demo', 'has_notes', 'property_type', 'bedrooms', 'living_area', 'land_area', 'garden', 'terrace', 'parking', 'features_review',
+  'listed_on', 'price_changes', 'closing_date', 'tx_date_event', 'origin'];
+const toRows = (cols, arr) => arr.map((v) => { const o = {}; for (let i = 0; i < cols.length; i++) o[cols[i]] = v[i]; return o; });
+
+async function listCompact() {
+  let data;
+  try { ({ data } = await run(() => sb.rpc('list_references'))); }
+  catch (e) { if (e instanceof NetworkError || e?.status === 401) throw e; return null; } // fonction absente : lecture table par table
+  if (data?.v !== 1) return null;
+  return { addresses: toRows(A_COLS, data.a), units: toRows(U_COLS, data.u), txs: toRows(T_COLS, data.t) }; // transactions déjà triées
+}
 
 async function listAll() {
-  const [addresses, units, txs] = await Promise.all([
-    selectAll('addresses', '*'),
-    selectAll('units', '*'),
-    selectAll('transactions', TX_LIST, (q) => q.is('archived_at', null)),
-  ]);
-  txs.sort((a, b) => b.tx_date.localeCompare(a.tx_date) || b.created_at.localeCompare(a.created_at));
+  let r = await listCompact();
+  if (!r) {
+    const [addresses, units, txs] = await Promise.all([
+      selectAll('addresses', '*'),
+      selectAll('units', '*'),
+      selectAll('transactions', TX_LIST, (q) => q.is('archived_at', null)),
+    ]);
+    txs.sort((a, b) => b.tx_date.localeCompare(a.tx_date) || b.created_at.localeCompare(a.created_at));
+    r = { addresses, units, txs };
+  }
+  const { addresses, units, txs } = r;
   const byUnit = new Map();
   for (const t of txs) {
     if (!byUnit.has(t.unit_id)) byUnit.set(t.unit_id, []);

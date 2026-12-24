@@ -4,6 +4,7 @@ import { store, computeResults, groupByAddress, RADII } from './store.js';
 import { $, $$, toast, isDesktop } from './ui.js';
 import * as mapMod from './map.js';
 import { initSearch, loadGazetteer, setSearchText, close as closeSuggestions } from './search.js';
+import { initMarketTools } from './market.js';
 import { renderList, renderContext, renderActiveFilters, renderFiltersPanel, initFilters, renderSkeletonList, markSelected, initProgressiveList, restoreListScroll, revealCard } from './results.js';
 import { initSheet, setResults, renderDetail, renderUnitChooser, hideSheet, invalidateDetail } from './sheet.js';
 import { initEditor, openEditor, editorOpen } from './editor.js';
@@ -64,13 +65,16 @@ async function startApp() {
   $('#app').hidden = false;
   store.load();
   renderSkeletonList();
+  // Phase 3 (ouverture rapide) : la liste est demandée tout de suite, en même temps que la configuration
+  // et le répertoire des communes, au lieu d'attendre qu'ils soient chargés.
+  const pending = api('/references').then((value) => ({ value }), (error) => ({ error }));
   store.config = await api('/config');
   document.title = store.config.appName;
   mapMod.initMap($('#map'), { onSelect: onMarker });
   store.mapCenter = () => mapMod.getMap().getCenter();
   window.__mpmMap = () => mapMod.getMap(); // utilisé par les tests automatiques
   await loadGazetteer();
-  try { await reload(); } catch (e) { if (!(e instanceof NetworkError)) throw e; store.addresses = []; store.stats = null; store.notLoaded = true; }
+  try { await reload({ pending, silent: true }); } catch (e) { if (!(e instanceof NetworkError)) throw e; store.addresses = []; store.stats = null; store.notLoaded = true; }
   initOffline();
 
   initSearch({ onSelect: onSearchPick, onClear: clearSearch });
@@ -113,15 +117,18 @@ async function startApp() {
   }, { passive: true });
   swipePanel();
   initProgressiveList();
+  initMarketTools();
   window.addEventListener('resize', () => mapMod.invalidate());
 
   // Restaure exactement l'état précédent (recherche, rayon, filtres, liste, fiche)
   let lastKey = '';
   store.on(() => {
-    const key = JSON.stringify([store.state.kind, store.state.filters, store.state.search]);
+    // « Biens similaires » ne porte que sur les ventes : choisir « Locations » ou « Tous » le retire
+    if (store.state.similar && store.state.kind !== 'vente') { store.state.similar = null; store.save(); }
+    const key = JSON.stringify([store.state.kind, store.state.filters, store.state.search, store.state.origin, store.state.similar]);
     if (key !== lastKey) { lastKey = key; refresh(); }
   });
-  lastKey = JSON.stringify([store.state.kind, store.state.filters, store.state.search]);
+  lastKey = JSON.stringify([store.state.kind, store.state.filters, store.state.search, store.state.origin, store.state.similar]);
   setSearchText(searchText(store.state.search));
   refresh({ keepScroll: true });
   setPanel(store.state.panel || 'peek', { silent: true });
@@ -137,9 +144,10 @@ async function startApp() {
   });
 }
 
-async function reload() {
+async function reload({ pending = null, silent = false } = {}) {
   try {
-    const r = await api('/references');
+    let r;
+    if (pending) { const p = await pending; if (p.error) throw p.error; r = p.value; } else r = await api('/references');
     store.addresses = r.addresses;
     store.stats = r.stats;
     store.notLoaded = false;
@@ -151,7 +159,7 @@ async function reload() {
     throw e;
   }
   setOffline(false);
-  if (store.config) refresh({ keepScroll: true });
+  if (store.config && !silent) refresh({ keepScroll: true }); // à l'ouverture, le premier affichage suit juste après
 }
 
 function searchText(s) {

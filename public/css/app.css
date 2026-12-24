@@ -580,3 +580,47 @@ html.lb-open, html.lb-open body { overflow: hidden; }
 .bk-key { font-size: 13px; color: var(--text); background: var(--paper); border-radius: 10px; padding: 10px 12px; }
 .bk-key p, .bk-key ol { margin: 0 0 6px; } .bk-key ol { padding-left: 18px; }
 .bk-sep { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
+
+/* ---------- Phase 3 : mes ventes d'abord, le marché en repère gris ---------- */
+:root { --market: #8A979A; --market-ink: #56666A; --market-soft: #E6EAEA; }
+.pin-market .pin-label { background: #fff !important; color: var(--market-ink); box-shadow: 0 0 0 1.5px var(--market) inset, 0 1px 4px rgba(0,0,0,.18); font-weight: 600; }
+.pin-market .pin-label i { background: var(--market-soft); color: var(--market-ink) !important; }
+.pin-market .pin-tail { border-top-color: var(--market); }
+.tag-market { display: inline-block; font-size: 11px; font-weight: 700; color: var(--market-ink); background: #fff; border: 1.5px solid var(--market); border-radius: 6px; padding: 0 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
+.ref.ref-market { background: #FAFAF8; }
+.ref.ref-market .ref-price { color: var(--market-ink); }
+.ref.ref-market .badge { filter: grayscale(1); opacity: .75; }
+.dot-mine { background: var(--vente); }
+.dot-market { background: #fff; box-shadow: 0 0 0 1.5px var(--market) inset; }
+.list-tools { display: grid; gap: 8px; margin: 0 0 10px; }
+.origin-seg { justify-self: start; max-width: 100%; }
+.origin-seg button { min-height: 34px; padding: 0 11px; font-size: 13.5px; }
+.origin-seg button[aria-checked=true] .dot-market { box-shadow: 0 0 0 1.5px var(--market) inset, 0 0 0 2px #fff; }
+.market-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+.market-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.market-title b { font-size: 14px; color: var(--ink); }
+.market-title small { font-size: 11.5px; color: var(--muted); }
+.market-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.kpi { background: var(--paper); border-radius: var(--radius-sm); padding: 8px 10px; display: grid; gap: 1px; min-width: 0; }
+.kpi span { font-size: 12px; color: var(--muted); }
+.kpi b { font-size: 16px; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+.kpi em { font-style: normal; font-size: 11px; color: var(--muted); }
+.sim-btn { justify-self: start; min-height: 40px; }
+.sim-banner { background: var(--ink-soft); border-radius: var(--radius-sm); padding: 8px 10px; font-size: 13px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.sim-banner b { color: var(--ink); }
+.sim-actions { display: inline-flex; gap: 10px; }
+.sim-veil { position: fixed; inset: 0; background: rgba(20, 50, 58, .35); z-index: 3000; }
+.sim-panel { position: fixed; z-index: 3001; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, 94vw); max-height: 92vh; overflow: auto;
+  background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; display: grid; gap: 12px; }
+.sim-panel h3 { margin: 0; font-size: 17px; color: var(--ink); }
+.sim-panel p { margin: 0; font-size: 13px; color: var(--muted); }
+.sim-panel .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.sim-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sim-step { display: inline-flex; align-items: center; gap: 10px; }
+.sim-step button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: #fff; font-size: 20px; color: var(--ink); }
+.sim-step b { min-width: 24px; text-align: center; font-size: 17px; }
+#sim-area { width: 120px; text-align: right; padding-right: 44px; }
+.sim-actions-row { display: flex; justify-content: flex-end; gap: 8px; }
+.origin-field { margin-bottom: 4px; }
+.origin-toggle button { font-size: 14px; }
+@media (max-width: 899px) { .kpi span { font-size: 11px; } .kpi b { font-size: 14px; } .origin-seg button { padding: 0 8px; font-size: 13px; } }

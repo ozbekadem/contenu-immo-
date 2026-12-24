@@ -205,7 +205,7 @@ export async function renderDetail(sel) {
   body.innerHTML = `
     ${sel.fromChooser ? `<button type="button" class="back-link" data-act="chooser">${icons.back}Retour aux ${siblings.length + 1} lots</button>` : ''}
     <div class="detail-head">
-      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u, tx))}</span>${tx.features_review ? '<span class="tag-todo" title="Type de bien repris automatiquement : à vérifier">Type à vérifier</span>' : ''}
+      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u, tx))}</span>${tx.origin === 'marche' ? '<span class="tag-market" title="Vente ou location que je n’ai pas réalisée moi-même">Référence du marché</span>' : ''}${tx.features_review ? '<span class="tag-todo" title="Type de bien repris automatiquement : à vérifier">Type à vérifier</span>' : ''}
         ${u.is_demo ? '<span class="tag-demo">Démo – données fictives</span>' : ''}</div>
       ${priceBlock(tx)}
       <div class="detail-sub"><span>${tx.tx_date_precision === 'annee' ? `${verb} en <b>${txDate(tx)}</b> <small>(date exacte inconnue)</small>` : `${verb} le <b>${date(tx.tx_date)}</b>${tx.kind === 'vente' && tx.tx_date_event === 'acte' ? ' <small>(date de l’acte, compromis inconnu)</small>' : ''}`}</span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
@@ -266,7 +266,7 @@ export async function renderDetail(sel) {
   $('#detail-extra').innerHTML = `
     <h3 class="section-title">Historique de ce lot (${full.transactions.length})</h3>
     <div class="history">${full.transactions.map((t) => `<button type="button" class="hist${t.id === tx.id ? ' current' : ''}" data-tx="${t.id}">
-      ${badge(t.kind)}<span><b>${t.kind === 'vente' ? euro(t.price) : `${euro(t.rent)}/mois HC`}</b><br><small>${txDateLong(t, t.kind === 'vente' ? 'Vendu' : 'Loué')}${t.property_type !== u.property_type ? ` · ${esc(store.config.propertyTypes[t.property_type] || '')}` : ''}</small></span>
+      ${badge(t.kind)}<span><b>${t.kind === 'vente' ? euro(t.price) : `${euro(t.rent)}/mois HC`}</b><br><small>${txDateLong(t, t.kind === 'vente' ? 'Vendu' : 'Loué')}${t.origin === 'marche' ? ' · marché' : ''}${t.property_type !== u.property_type ? ` · ${esc(store.config.propertyTypes[t.property_type] || '')}` : ''}</small></span>
       <small>${t.id === tx.id ? 'Affichée' : 'Voir'}</small></button>`).join('')}</div>
     ${ftx?.notes ? `<h3 class="section-title">Notes personnelles</h3>
       <button type="button" class="btn btn-secondary" data-act="notes" aria-expanded="false">${icons.eye}Afficher mes notes</button>

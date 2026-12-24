@@ -65,6 +65,8 @@ export function setBasemap(name) {
 export const getBasemap = () => currentBase;
 export const getMap = () => map;
 
+// Phase 3 : une adresse dont toutes les transactions affichées sont des références du marché a un repère gris
+const isMarketGroup = (items) => items.every((i) => i.tx.origin === 'marche');
 function pinHtml(group, selected) {
   const kinds = new Set(group.items.map((i) => i.tx.kind));
   const cls = kinds.size > 1 ? 'mixte' : [...kinds][0];
@@ -76,8 +78,9 @@ function pinHtml(group, selected) {
     letter = cls === 'vente' ? 'V' : 'L';
     label = shortPrice(group.items[0].tx);
   }
-  const title = group.items.length > 1 ? `${group.items.length} unités` : (cls === 'vente' ? 'Vendu' : 'Loué');
-  return { cls, html: `<div class="pin pin-${cls}${selected ? ' selected' : ''}" title="${esc(title)}"><span class="pin-label"><i>${letter}</i>${esc(label)}</span><span class="pin-tail"></span></div>` };
+  const title = (group.items.length > 1 ? `${group.items.length} unités` : (cls === 'vente' ? 'Vendu' : 'Loué')) + (isMarketGroup(group.items) ? ' · référence du marché' : '');
+  const mk = isMarketGroup(group.items);
+  return { cls, mk, html: `<div class="pin pin-${cls}${mk ? ' pin-market' : ''}${selected ? ' selected' : ''}" title="${esc(title)}"><span class="pin-label"><i>${letter}</i>${esc(label)}</span><span class="pin-tail"></span></div>` };
 }
 
 let lastGroups = [], lastSelected = null;
@@ -104,11 +107,12 @@ export function renderMarkers(groups, selectedAddressId) {
       const n = c.groups.reduce((s, g) => s + g.items.length, 0);
       const kinds = new Set(c.groups.flatMap((g) => g.items.map((i) => i.tx.kind)));
       const cls = kinds.size > 1 ? 'mixte' : [...kinds][0];
+      const mk = isMarketGroup(c.groups.flatMap((g) => g.items));
       const bounds = L.latLngBounds(c.groups.map((g) => [g.address.lat, g.address.lng]));
       const m = L.marker(bounds.getCenter(), {
         icon: L.divIcon({ className: 'pin-icon', iconSize: null,
-          html: `<div class="pin pin-${cls} pin-cluster" title="${n} biens : touchez pour zoomer"><span class="pin-label"><i>${n}</i>biens</span><span class="pin-tail"></span></div>` }),
-        keyboard: true, title: `${n} biens regroupés`,
+          html: `<div class="pin pin-${cls}${mk ? ' pin-market' : ''} pin-cluster" title="${n} biens : touchez pour zoomer"><span class="pin-label"><i>${n}</i>biens</span><span class="pin-tail"></span></div>` }),
+        keyboard: true, title: `${n} biens regroupés`, zIndexOffset: mk ? -1000 : 0,
       });
       m.on('click', () => {
         const same = bounds.getNorthEast().equals(bounds.getSouthWest(), 1e-6);
@@ -121,12 +125,12 @@ export function renderMarkers(groups, selectedAddressId) {
     }
     const g = c.groups[0];
     const sel = g.address.id === selectedAddressId;
-    const { html } = pinHtml(g, sel);
+    const { html, mk } = pinHtml(g, sel);
     const m = L.marker([g.address.lat, g.address.lng], {
       icon: L.divIcon({ className: `pin-icon${sel ? ' selected' : ''}`, html, iconSize: null }),
       riseOnHover: true, keyboard: true,
       title: `${g.address.street} ${g.address.number || ''}`.trim(),
-      zIndexOffset: sel ? 10000 : 0,
+      zIndexOffset: sel ? 10000 : mk ? -1000 : 0, // mes ventes passent devant les références du marché
     });
     m.on('click', () => onSelectAddress(g.address.id));
     m.addTo(markersLayer);

@@ -4,6 +4,7 @@ import { txDate, txDateLong } from './commercial.js';
 import { euro, date, distance, m2, esc, plural, shortPrice } from './format.js';
 import { $, $$, badge, icons } from './ui.js';
 import { communeInfo } from './search.js';
+import { toolsHtml } from './market.js';
 
 const NO_FILTERS = () => ({ types: [], minBedrooms: null, garden: false, period: null, toCheck: false });
 const kindWord = (kind, n) => (kind === 'vente' ? plural(n, 'vente', 'ventes') : kind === 'location' ? plural(n, 'location', 'locations') : plural(n, 'référence', 'références'));
@@ -42,12 +43,13 @@ export function refCard(r, { selected = false, showDist = true } = {}) {
   const title = unitTitle(u, tx);
   const verb = tx.kind === 'vente' ? 'Vendu' : 'Loué';
   const more = r.txs.length > 1 ? `<span class="tag-more">+${r.txs.length - 1} ${tx.kind === 'location' ? 'location' : 'transaction'}${r.txs.length > 2 ? 's' : ''} antérieure${r.txs.length > 2 ? 's' : ''}</span>` : '';
+  const mkt = tx.origin === 'marche';
   const todo = toComplete(tx).any ? ` <span class="tag-todo">${tx.features_review ? 'À vérifier' : 'À compléter'}</span>` : '';
-  return `<button type="button" class="ref${selected ? ' selected' : ''}" data-unit="${u.id}" data-address="${a.id}" aria-label="${esc(`${verb}, ${title}, ${shortPrice(tx)}, ${txDate(tx)}`)}">
+  return `<button type="button" class="ref${selected ? ' selected' : ''}${mkt ? ' ref-market' : ''}" data-unit="${u.id}" data-address="${a.id}" aria-label="${esc(`${mkt ? 'Référence du marché, ' : ''}${verb}, ${title}, ${shortPrice(tx)}, ${txDate(tx)}`)}">
     <span class="ref-badge">${badge(tx.kind)}</span>
     <span class="ref-top"><span class="ref-price">${priceHtml(tx)}</span></span>
     ${showDist && r.dist != null ? `<span class="ref-dist">${distance(r.dist)}</span>` : ''}
-    <span class="ref-line"><b>${esc(title)}</b> · ${txDateLong(tx, verb)}</span>
+    <span class="ref-line"><b>${esc(title)}</b>${mkt ? ' <span class="tag-market">Marché</span>' : ''} · ${txDateLong(tx, verb)}</span>
     <span class="ref-line">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)}</span>
     <span class="ref-meta">${features(tx).map(esc).join(' · ')}${r.unit.is_demo ? ' <span class="tag-demo">Démo – données fictives</span>' : ''}${todo} ${more}</span>
   </button>`;
@@ -168,7 +170,7 @@ export function renderList(results, handlers) {
     // Affichage progressif : les premières fiches tout de suite, la suite au fil du défilement.
     // Le nombre affiché en tête, la carte et les calculs portent toujours sur TOUS les résultats.
     shown = { results, n: 0 };
-    list.innerHTML = '';
+    list.innerHTML = toolsHtml(results);
     appendCards();
     return;
   }
@@ -195,6 +197,14 @@ export function renderList(results, handlers) {
   } else {
     msg = `${noneWord(kind)}${filtersOn ? ' avec ces filtres' : ''}.`;
   }
+  if (store.state.similar) {
+    const k = computeResults({ ...store.state, similar: null }).length;
+    actions.push({ label: `Retirer « biens similaires »${k ? ` (${k})` : ''}`, fn: () => store.set({ similar: null }) });
+  }
+  if (store.state.origin !== 'all') {
+    const k = computeResults(store.state, { origin: 'all' }).length;
+    if (k) actions.push({ label: `Voir tout (${k})`, fn: () => store.set({ origin: 'all' }) });
+  }
   if (filtersOn) {
     const k = computeResults({ ...store.state, filters: NO_FILTERS() }).length;
     actions.push({ label: `Retirer les filtres${k ? ` (${k})` : ''}`, fn: () => store.setFilters(NO_FILTERS()) });
@@ -203,7 +213,7 @@ export function renderList(results, handlers) {
     const k = computeResults({ ...store.state, kind: 'all' }).length;
     if (k) actions.push({ label: `Voir aussi les ${kind === 'vente' ? 'locations' : 'ventes'} (${k})`, fn: () => store.set({ kind: 'all' }) });
   }
-  list.innerHTML = `<div class="empty"><strong>${esc(msg)}</strong>${actions.map((a, i) => `<button type="button" class="btn ${a.primary ? 'btn-primary' : 'btn-secondary'}" data-empty="${i}">${esc(a.label)}</button>`).join('')}</div>`;
+  list.innerHTML = `${store.units().length ? toolsHtml(results) : ''}<div class="empty"><strong>${esc(msg)}</strong>${actions.map((a, i) => `<button type="button" class="btn ${a.primary ? 'btn-primary' : 'btn-secondary'}" data-empty="${i}">${esc(a.label)}</button>`).join('')}</div>`;
   list.querySelectorAll('[data-empty]').forEach((b) => b.addEventListener('click', () => actions[Number(b.dataset.empty)].fn()));
 }
 

@@ -124,6 +124,7 @@ export function validateTransaction(t = {}) {
       errors['tx.listed_on'] = `La mise en ${out.kind === 'location' ? 'location' : 'vente'} doit précéder la date de la transaction.`;
     }
   }
+  if (t.origin !== undefined) out.origin = t.origin === 'marche' ? 'marche' : 'moi'; // absent : l'origine enregistrée ne change pas
   out.tx_date_event = out.kind === 'vente' && ['compromis', 'acte'].includes(t.tx_date_event) ? t.tx_date_event : null;
   if (out.closing_date && out.tx_date_event === 'acte') errors['tx.closing_date'] = 'La date de la vente est déjà celle de l’acte : laissez ce champ vide.';
   if (out.closing_date && exact && out.closing_date < out.tx_date) {

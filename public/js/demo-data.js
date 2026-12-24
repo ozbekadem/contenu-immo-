@@ -36,4 +36,15 @@ export const DEMO = [
     units: [{ label: null, property_type: 'terrain', bedrooms: null, living_area: null, land_area: 620, garden: null, terrace: null, parking: null,
       transactions: [{ kind: 'vente', tx_date: '2023-06-20', price: 85000, condition: null, notes: null }] }],
   },
+  // Phase 3 : références du marché (ventes que je n'ai pas réalisées moi-même), fictives elles aussi
+  {
+    address: { street: 'Rue Fictive du Marché', number: '9', postal_code: '6060', localite: 'Gilly', commune: 'Charleroi', commune_ins: '52011', lat: 50.4290, lng: 4.4925 },
+    units: [{ label: null, property_type: 'maison', bedrooms: 3, living_area: 120, land_area: 250, garden: 1, terrace: 0, parking: 0,
+      transactions: [{ kind: 'vente', tx_date: '2025-01-20', price: 205000, condition: 'bon', peb: 'D', notes: null, origin: 'marche' }] }],
+  },
+  {
+    address: { street: 'Avenue de la Référence', number: '41', postal_code: '6200', localite: 'Châtelineau', commune: 'Châtelet', commune_ins: '52012', lat: 50.4232, lng: 4.5095 },
+    units: [{ label: null, property_type: 'maison', bedrooms: 4, living_area: 160, land_area: 480, garden: 1, terrace: 1, parking: 1,
+      transactions: [{ kind: 'vente', tx_date: '2024-11-08', price: 268000, condition: 'renove', peb: 'C', notes: null, origin: 'marche' }] }],
+  },
 ];

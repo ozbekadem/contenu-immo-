@@ -11,6 +11,8 @@ export const BEDROOMS = [1, 2, 3, 4];
 const defaults = () => ({
   kind: 'all',
   filters: { types: [], minBedrooms: null, garden: false, period: null, toCheck: false },
+  origin: 'all', // phase 3 : 'all' | 'moi' (mes ventes et locations) | 'marche' (références du marché)
+  similar: null, // biens similaires au bien du client : { type, bedrooms, area } (ventes uniquement)
   search: null, // { mode: 'territory', level, ins, cp, name, commune, bbox } | { mode: 'radius', label, sub, lat, lng, radius }
   selected: null, // { addressId, unitId, txId }
   panel: 'peek',
@@ -26,6 +28,7 @@ export const store = {
   load() {
     try { Object.assign(this.state, JSON.parse(sessionStorage.getItem(SS_KEY)) || {}); } catch { /* ignore */ }
     this.state.filters = { ...defaults().filters, ...this.state.filters };
+    if (!['all', 'moi', 'marche'].includes(this.state.origin)) this.state.origin = 'all';
   },
   save() {
     try { sessionStorage.setItem(SS_KEY, JSON.stringify(this.state)); } catch { /* ignore */ }
@@ -88,8 +91,26 @@ export function toComplete(t) {
 
 // Applique type de transaction, filtres et recherche. Ne tient pas compte de la recherche si ignoreSearch.
 // Les filtres portent sur les caractéristiques de chaque transaction (le bien tel qu'il était à cette date).
-export function computeResults(state = store.state, { ignoreSearch = false, radius } = {}) {
-  const { kind, filters: f, search } = state;
+export const originOf = (t) => (t.origin === 'marche' ? 'marche' : 'moi');
+// Biens similaires : même type, ±1 chambre, surface habitable ±25 %. Un critère laissé vide n'est pas appliqué ;
+// un critère indiqué exclut les biens dont l'information est inconnue (rien n'est deviné).
+export function similarRange(sim) {
+  return { bedMin: sim.bedrooms != null ? Math.max(0, sim.bedrooms - 1) : null, bedMax: sim.bedrooms != null ? sim.bedrooms + 1 : null,
+    areaMin: sim.area ? Math.round(sim.area * 0.75) : null, areaMax: sim.area ? Math.round(sim.area * 1.25) : null };
+}
+export function isSimilar(t, sim) {
+  if (!sim) return true;
+  if (t.kind !== 'vente') return false;
+  if (sim.type && t.property_type !== sim.type) return false;
+  const r = similarRange(sim);
+  if (r.bedMin != null && (t.bedrooms == null || t.bedrooms < r.bedMin || t.bedrooms > r.bedMax)) return false;
+  if (r.areaMin != null && (t.living_area == null || t.living_area < sim.area * 0.75 || t.living_area > sim.area * 1.25)) return false;
+  return true;
+}
+
+export function computeResults(state = store.state, { ignoreSearch = false, radius, origin = state.origin || 'all' } = {}) {
+  const { filters: f, search, similar } = state;
+  const kind = similar ? 'vente' : state.kind;
   const from = periodStart(f.period);
   const results = [];
   for (const { address: a, unit: u } of store.units()) {
@@ -97,7 +118,9 @@ export function computeResults(state = store.state, { ignoreSearch = false, radi
       && (!f.types.length || f.types.includes(t.property_type))
       && (f.minBedrooms == null || (t.bedrooms != null && t.bedrooms >= f.minBedrooms))
       && (!f.garden || t.garden === 1)
-      && (!f.toCheck || toComplete(t).any));
+      && (!f.toCheck || toComplete(t).any)
+      && (origin === 'all' || originOf(t) === origin)
+      && (!similar || isSimilar(t, similar)));
     if (!txs.length) continue;
     let dist = null;
     if (!ignoreSearch && search?.mode === 'territory' && !inTerritory(a, search)) continue;
@@ -123,4 +146,38 @@ export function groupByAddress(results) {
 
 export function activeFilterCount(f) {
   return f.types.length + (f.minBedrooms != null ? 1 : 0) + (f.garden ? 1 : 0) + (f.period ? 1 : 0) + (f.toCheck ? 1 : 0);
+}
+
+// Nombre de biens par origine pour la bascule « Tout · Mes ventes · Marché » (mêmes filtres et recherche).
+// Un seul calcul : un bien compte dans « Mes ventes » s'il a au moins une transaction à moi qui correspond.
+export function originCounts(state = store.state, base = computeResults(state, { origin: 'all' })) {
+  let moi = 0, marche = 0;
+  for (const r of base) {
+    if (r.txs.some((t) => originOf(t) === 'moi')) moi++;
+    if (r.txs.some((t) => originOf(t) === 'marche')) marche++;
+  }
+  return { all: base.length, moi, marche };
+}
+
+const median = (xs) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+// Prix du marché : 3 chiffres, sur les seules références du marché de la sélection affichée (jamais mes ventes).
+// Ventes (ou locations si « Locations » est choisi) ; le m² seulement si la surface habitable est connue,
+// jamais pour les terrains et les garages. Les fiches de démonstration ne sont pas mélangées aux vraies.
+export function marketStats(state = store.state, base = null) {
+  const kind = state.similar ? 'vente' : state.kind === 'location' ? 'location' : 'vente';
+  // Les résultats « toutes origines » déjà calculés suffisent : on n'y garde que les transactions du marché
+  // du genre voulu (mêmes filtres, même recherche), sans refaire tout le calcul.
+  const rows = base
+    ? base.map((r) => ({ ...r, txs: r.txs.filter((t) => originOf(t) === 'marche' && t.kind === kind) })).filter((r) => r.txs.length).map((r) => ({ ...r, tx: r.txs[0] }))
+    : computeResults({ ...state, kind }, { origin: 'marche' });
+  const real = rows.filter((r) => !r.unit.is_demo);
+  const use = real.length ? real : rows; // que des fiches de démonstration : calcul sur la démonstration
+  const amount = (t) => (kind === 'vente' ? t.price : t.rent);
+  const txs = use.map((r) => r.tx).filter((t) => amount(t) > 0);
+  const per = txs.filter((t) => t.living_area > 0 && !['terrain', 'garage'].includes(t.property_type)).map((t) => amount(t) / t.living_area);
+  return { kind, n: txs.length, med: median(txs.map(amount)), m2: median(per), nm2: per.length, demo: !real.length && rows.length > 0 };
 }

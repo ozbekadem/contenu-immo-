@@ -74,6 +74,10 @@ function generate(uid) {
   const UB = new Map(U.map((u) => [u.id, u]));
   chunk(T, 'insert into public.transactions (id,owner_id,unit_id,kind,tx_date,price,asking_price,rent,charges,asking_rent,condition,peb,notes,is_demo,property_type,bedrooms,living_area,land_area,garden,terrace,parking)',
     (t) => { const u = UB.get(t.u); return `(${q(t.id)},${q(uid)},${q(t.u)},${q(t.kind)},${q(t.date)},${t.price ?? 'null'},${t.ask ?? 'null'},${t.rent ?? 'null'},${t.charges ?? 'null'},${t.askRent ?? 'null'},${q(t.cond)},${q(t.peb)},${q(t.notes)},true,${q(u.type)},${u.bed ?? 'null'},${u.liv ?? 'null'},${u.land ?? 'null'},${u.garden ?? 'null'},${u.terrace ?? 'null'},${u.parking ?? 'null'})`; });
+  // Phase 3 : environ un tiers des biens sont des références du marché (repères gris, prix du marché)
+  sql.push(`do $$ begin if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'transactions' and column_name = 'origin') then
+    update public.transactions set origin = 'marche' where id::text like '${PREFIX}-%' and get_byte(decode(md5(unit_id::text), 'hex'), 0) < 90;
+  end if; end $$;`);
   sql.push('commit;');
   return { sql: sql.join('\n'), counts: { addresses: A.length, units: U.length, transactions: T.length } };
 }
@@ -171,6 +175,15 @@ async function profile(name, { mobile, cpu, net }) {
         await page.waitForFunction((t) => document.querySelector('#results-count').textContent !== t, before, { timeout: 10000 }).catch(() => {});
         r[`Rayon ${lbl}`] = Date.now() - t2; r[`  → ${lbl}`] = await countText(page);
       }
+    }
+    // Phase 3 : bascule « Mes ventes » puis biens similaires au bien du client (autour de l'adresse, 3 km)
+    if (await page.locator('[data-origin-view=moi]').count()) {
+      r['Bascule « Mes ventes » (rayon 500 m)'] = await timed(page, async () => (await import('/js/store.js')).store.set({ origin: 'moi' }));
+      r['Retour « Tout »'] = await timed(page, async () => (await import('/js/store.js')).store.set({ origin: 'all' }));
+      r['Biens similaires (maison, 3 ch., 130 m²)'] = await timed(page, async () => (await import('/js/store.js')).store.set({ similar: { type: 'maison', bedrooms: 3, area: 130 }, kind: 'vente' }));
+      r['  → similaires'] = await countText(page);
+      r['  → prix du marché'] = (await page.textContent('#market-card').catch(() => '—')).replace(/\s+/g, ' ').trim().slice(0, 90);
+      await page.evaluate(async () => (await import('/js/store.js')).store.set({ similar: null, kind: 'all' }));
     }
     await page.click('#search-clear');
   } catch (e) { r['Recherche autour d’une adresse'] = `non mesurée (${e.message.split('\n')[0]})`; }

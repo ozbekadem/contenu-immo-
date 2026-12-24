@@ -26,7 +26,7 @@ function emptyUnit() {
 }
 function emptyTx(kind = 'vente') {
   return { id: uuid(), kind, tx_date: '', tx_date_precision: 'jour', price: '', asking_price: '', rent: '', charges: '', asking_rent: '', condition: '', peb: '', notes: '', photo_id: null,
-    listed_on: '', price_changes: [], closing_date: '', tx_date_event: 'compromis', features_review: null, review_ok: false, existing: false };
+    listed_on: '', price_changes: [], closing_date: '', tx_date_event: 'compromis', features_review: null, review_ok: false, existing: false, origin: 'moi' };
 }
 const numStr = (v) => (v == null ? '' : String(v).replace('.', ','));
 
@@ -86,7 +86,7 @@ export async function openEditor(mode, opts = {}) {
         charges: numStr(t.charges), asking_rent: numStr(t.asking_rent), condition: t.condition || '', peb: t.peb || '', notes: t.notes || '', photo_id: t.photo_id,
         listed_on: t.listed_on ? fmtDate(t.listed_on) : '', closing_date: t.closing_date ? fmtDate(t.closing_date) : '', tx_date_event: t.tx_date_event ?? null,
         price_changes: (t.price_changes || []).map((c) => ({ date: fmtDate(c.date), amount: numStr(c.amount) })),
-        features_review: t.features_review || null, review_ok: false, existing: true };
+        features_review: t.features_review || null, review_ok: false, existing: true, origin: t.origin || 'moi' };
       f.photos = await Promise.all((t.photos || []).map(async (ph) => ({
         id: ph.id, room: ph.room || '', uploaded: true, url: await photoUrl(ph.id).catch(() => '') })));
     }
@@ -214,6 +214,11 @@ function reviewNote() {
   }
   return f.prefillNote ? `<div class="prefill-note">${esc(f.prefillNote)}</div>` : '';
 }
+// Phase 3 : ma propre transaction ou une référence du marché (autre agence, notaire, connaissance)
+const originToggle = () => `<div class="field origin-field"><div class="seg origin-toggle" role="radiogroup" aria-label="Origine de la transaction">
+      <button type="button" role="radio" data-origin="moi" aria-checked="${f.tx.origin !== 'marche'}">${f.tx.kind === 'location' ? 'Ma location' : 'Ma vente'}</button>
+      <button type="button" role="radio" data-origin="marche" aria-checked="${f.tx.origin === 'marche'}">Référence du marché</button></div>
+      <span class="field-hint" id="origin-hint">${f.tx.origin === 'marche' ? 'Bien que je n’ai pas réalisé moi-même : repère gris sur la carte, compté dans les prix du marché. Photos facultatives.' : 'Réalisée par moi : repère en couleur sur la carte.'}</span></div>`;
 const kindToggle = () => `<div class="kind-toggle" role="radiogroup" aria-label="Type de transaction">
       <button type="button" role="radio" data-kind="vente" aria-checked="${f.tx.kind === 'vente'}"><span class="dot dot-vente"></span>Vente</button>
       <button type="button" role="radio" data-kind="location" aria-checked="${f.tx.kind === 'location'}"><span class="dot dot-location"></span>Location</button>
@@ -308,6 +313,7 @@ function featuresCard() {
 
 function txCard() {
   return `<section class="card" id="card-tx"><h3><span class="step">4</span>Transaction</h3>
+    ${originToggle()}
     ${kindToggle()}
     <div class="grid-2">${dateField()}</div>
     ${priceFields()}
@@ -328,6 +334,7 @@ function quickLayout() {
     ${showLots ? `<section class="card" id="card-unit"><h3>Lot à cette adresse</h3>${unitChoiceHtml()}${labelField()}</section>` : ''}
     <section class="card" id="card-quick"><h3>L’essentiel</h3>
       ${reviewNote()}
+      ${originToggle()}
       ${kindToggle()}
       ${typeChips()}
       <div class="grid-2">${dateField()}</div>
@@ -463,6 +470,13 @@ function bind() {
       f.unit.property_type = b.dataset.ptype;
       $$('[data-ptype]').forEach((x) => { x.setAttribute('aria-pressed', String(x === b)); x.setAttribute('aria-checked', String(x === b)); });
       clearError('unit.property_type'); refreshAdaptive(); saveDraft(); return;
+    }
+    if (b.dataset.origin) {
+      f.tx.origin = b.dataset.origin;
+      $$('.origin-toggle [data-origin]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      const h = $('#origin-hint');
+      if (h) h.textContent = f.tx.origin === 'marche' ? 'Bien que je n’ai pas réalisé moi-même : repère gris sur la carte, compté dans les prix du marché. Photos facultatives.' : 'Réalisée par moi : repère en couleur sur la carte.';
+      saveDraft(); return;
     }
     if (b.dataset.kind) {
       if (f.tx.kind === b.dataset.kind) return;
@@ -865,7 +879,7 @@ function buildPayload() {
     features_review: t.features_review && !t.review_ok ? t.features_review : null,
     listed_on: optDate('tx.listed_on', t.listed_on), price_changes: changes,
     closing_date: t.kind === 'vente' && t.tx_date_event === 'acte' ? null : optDate('tx.closing_date', t.closing_date),
-    tx_date_event: t.kind === 'vente' ? (t.tx_date_event || null) : null };
+    tx_date_event: t.kind === 'vente' ? (t.tx_date_event || null) : null, origin: t.origin === 'marche' ? 'marche' : 'moi' };
   if (t.kind === 'vente') {
     tx.price = num('tx.price', t.price, { req: true, label: 'le prix réellement obtenu' });
     tx.asking_price = num('tx.asking_price', t.asking_price);
