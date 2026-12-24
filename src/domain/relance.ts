@@ -106,19 +106,28 @@ export function libelleProchaineRelance(date: Date | null | undefined, maintenan
   return date.getFullYear() === maintenant.getFullYear() ? FORMAT_DATE.format(date) : FORMAT_DATE_ANNEE.format(date)
 }
 
-export type DelaiRelance = '1s' | '1m' | '3m' | '6m'
+export type DelaiRelance = '1j' | '3j' | '1s' | '15j' | '1m' | '3m' | '6m'
 
 export const DELAIS_RELANCE: { code: DelaiRelance; libelle: string }[] = [
-  { code: '1s', libelle: '+1 semaine' },
-  { code: '1m', libelle: '+1 mois' },
-  { code: '3m', libelle: '+3 mois' },
-  { code: '6m', libelle: '+6 mois' },
+  { code: '1j', libelle: 'Demain' },
+  { code: '3j', libelle: '3 j' },
+  { code: '1s', libelle: '7 j' },
+  { code: '15j', libelle: '15 j' },
+  { code: '1m', libelle: '1 mois' },
+  { code: '3m', libelle: '3 mois' },
+  { code: '6m', libelle: '6 mois' },
 ]
 
 export function dateRelance(delai: DelaiRelance, depuis: Date = new Date()): Date {
   switch (delai) {
+    case '1j':
+      return ajouterJours(depuis, 1)
+    case '3j':
+      return ajouterJours(depuis, 3)
     case '1s':
       return ajouterJours(depuis, 7)
+    case '15j':
+      return ajouterJours(depuis, 15)
     case '1m':
       return ajouterMois(depuis, 1)
     case '3m':

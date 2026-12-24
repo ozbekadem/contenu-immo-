@@ -166,6 +166,8 @@ export default function RepererPage() {
   const [telDoublons, setTelDoublons] = useState<Contact[]>([])
   const [bienDoublons, setBienDoublons] = useState<{ bien: Bien; raison: 'adresse' | 'proximite'; distance?: number }[]>([])
   const [annonceDoublons, setAnnonceDoublons] = useState<Piste[]>([])
+  // V2 : maisons dont un dossier a été clôturé en « Ne plus contacter »
+  const [biensBloques, setBiensBloques] = useState<string[]>([])
   const position = gps.etat === 'ok' ? gps.position : null
   const url = normaliserUrl(lien)
   const cle = useMemo(() => cleAnnonce(url), [url])
@@ -178,6 +180,15 @@ export default function RepererPage() {
     const t = setTimeout(async () => setBienDoublons(await biens.similaires(adresse, position)), 250)
     return () => clearTimeout(t)
   }, [adresse, position])
+  useEffect(() => {
+    let actif = true
+    void Promise.all(bienDoublons.map(async ({ bien }) => ((await pistes.bienBloque(bien.id)) ? bien.id : null))).then(
+      (ids) => actif && setBiensBloques(ids.filter((x): x is string => !!x)),
+    )
+    return () => {
+      actif = false
+    }
+  }, [bienDoublons])
   useEffect(() => {
     let actif = true
     void (cle ? pistes.parAnnonce(cle) : Promise.resolve([])).then((r) => actif && setAnnonceDoublons(r))
@@ -320,6 +331,7 @@ export default function RepererPage() {
               <span className="min-w-0 flex-1">
                 <strong>{adresseCourte(bien)}</strong>
                 <span className="text-doux"> · {raison === 'adresse' ? 'même adresse' : `à ${distance} m`}</span>
+                {biensBloques.includes(bien.id) && <span className="ml-1 rounded-full bg-suivi-rouge px-2 py-0.5 text-[11px] font-bold text-white">Ne plus contacter</span>}
               </span>
               <button type="button" onClick={() => setBienExistant(bien)} className={`${classesBouton('primaire')} h-9 px-3 text-xs`}>
                 C’est la même
@@ -428,6 +440,7 @@ export default function RepererPage() {
                     <Link to={`/contacts/${c.id}`} className="flex-1 font-semibold underline">
                       {nomAffiche(c)}
                     </Link>
+                    {c.nePasContacter && <span className="rounded-full bg-suivi-rouge px-2 py-0.5 text-[11px] font-bold text-white">Ne plus contacter</span>}
                     <button type="button" onClick={() => setContactExistant(c)} className={`${classesBouton('primaire')} h-9 px-3 text-xs`}>
                       Relier
                     </button>

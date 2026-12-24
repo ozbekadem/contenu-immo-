@@ -2,7 +2,7 @@ import type { Empreinte } from '@/domain/doublons'
 import type { CategoriePiste, DateCle, EtatVeille, PointPrix, StatutPiste } from '@/domain/prospection'
 import type { CasArgumentaire, Objection } from '@/domain/argumentaires'
 import type { CanalMessage, Consentements, RaisonBlocage } from '@/domain/communication'
-import type { CodeResultat } from '@/domain/resultats'
+import type { CodeResultat, TypeAction } from '@/domain/resultats'
 import type { Canal } from '@/domain/telephone'
 import type { Temperature } from '@/domain/relance'
 import type { InfosPubliques } from '@/domain/infosPubliques'
@@ -201,6 +201,9 @@ export interface Bien extends Enregistrement {
   _cleAdresse: string | null
 }
 
+/** V2 : motifs de clôture d'un dossier. */
+export type MotifCloture = 'achete' | 'mandat_signe' | 'vendu_tiers' | 'abandonne' | 'ne_plus_contacter'
+
 /** Piste de prospection : une annonce de particulier ou une maison vide, suivie dans le temps. */
 export interface Piste extends Enregistrement {
   categorie: CategoriePiste
@@ -238,6 +241,10 @@ export interface Piste extends Enregistrement {
   offres?: Offre[]
   /** Apporteur d'affaires et sa commission (€), s'il y en a un. */
   apporteur?: { nom: string; commission: number | null } | null
+  /** V2 : type de la prochaine action (Appeler, Vérifier l'annonce…). */
+  prochaineAction?: TypeAction | null
+  /** V2 : clôture motivée (le dossier part aux archives, restaurable). */
+  cloture?: { motif: MotifCloture; le: string } | null
   // Champs locaux calculés
   _cleAnnonce: string | null
 }

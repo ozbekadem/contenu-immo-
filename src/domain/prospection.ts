@@ -44,7 +44,7 @@ export function statutApres(statut: StatutPiste, resultat: CodeResultat): Statut
   if (resultat === 'compromis') return vers('compromis')
   if (resultat === 'offre_faite' || resultat === 'offre_refusee') return vers('offre')
   if (resultat === 'rdv' || resultat === 'visite') return vers('rdv')
-  const joint = ['interesse', 'rappeler', 'pas_interesse', 'pas_vendeur', 'message_envoye'].includes(resultat)
+  const joint = ['interesse', 'rappeler', 'pas_interesse', 'pas_vendeur', 'message_envoye', 'hesitant', 'plus_tard'].includes(resultat)
   if (joint && statut === 'a_contacter') return 'en_cours'
   return statut
 }

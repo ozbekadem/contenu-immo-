@@ -23,6 +23,27 @@ export type CodeResultat =
   | 'offre_refusee'
   | 'compromis'
   | 'acte'
+  // V2 : résultats du tableau de relance d'Adem
+  | 'hesitant'
+  | 'toujours_agence'
+  | 'toujours_vide'
+  | 'plus_tard'
+  | 'annonce_retiree'
+
+/** V2 : type de la prochaine action d'un dossier. */
+export type TypeAction = 'appeler' | 'verifier_annonce' | 'repasser' | 'rechercher_proprio' | 'courrier' | 'rdv' | 'relancer_offre' | 'autre'
+
+export const TYPES_ACTION: { code: TypeAction; libelle: string }[] = [
+  { code: 'appeler', libelle: 'Appeler' },
+  { code: 'verifier_annonce', libelle: 'Vérifier l’annonce' },
+  { code: 'repasser', libelle: 'Repasser devant la maison' },
+  { code: 'rechercher_proprio', libelle: 'Rechercher le propriétaire' },
+  { code: 'courrier', libelle: 'Envoyer un courrier' },
+  { code: 'rdv', libelle: 'Organiser un rendez-vous' },
+  { code: 'relancer_offre', libelle: 'Relancer une offre' },
+  { code: 'autre', libelle: 'Autre' },
+]
+export const LIBELLE_ACTION = Object.fromEntries(TYPES_ACTION.map((a) => [a.code, a.libelle])) as Record<TypeAction, string>
 
 export interface DefinitionResultat {
   code: CodeResultat
@@ -37,18 +58,18 @@ export interface DefinitionResultat {
   ton: 'positif' | 'neutre' | 'negatif'
 }
 
-const demain9h = (d: Date) => {
-  const r = ajouterJours(d, 1)
+const dans = (jours: number) => (d: Date) => {
+  const r = ajouterJours(d, jours)
   r.setHours(9, 0, 0, 0)
   return r
 }
 
 export const RESULTATS: Record<CodeResultat, DefinitionResultat> = {
-  interesse: { code: 'interesse', libelle: 'Intéressé', joint: true, positif: true, tentative: false, relanceParDefaut: (d) => ajouterJours(d, 7), ton: 'positif' },
+  interesse: { code: 'interesse', libelle: 'Intéressé', joint: true, positif: true, tentative: false, relanceParDefaut: dans(3), ton: 'positif' },
   rdv: { code: 'rdv', libelle: 'RDV obtenu', joint: true, positif: true, tentative: false, relanceParDefaut: (d) => ajouterJours(d, 7), ton: 'positif' },
   mandat: { code: 'mandat', libelle: 'Mandat signé', joint: true, positif: true, tentative: false, relanceParDefaut: (d) => ajouterMois(d, 1), ton: 'positif' },
   rappeler: { code: 'rappeler', libelle: 'Rappeler plus tard', joint: true, positif: false, tentative: false, relanceParDefaut: (d) => ajouterMois(d, 1), ton: 'neutre' },
-  pas_reponse: { code: 'pas_reponse', libelle: 'Pas de réponse', joint: false, positif: false, tentative: true, relanceParDefaut: demain9h, ton: 'neutre' },
+  pas_reponse: { code: 'pas_reponse', libelle: 'Pas de réponse', joint: false, positif: false, tentative: true, relanceParDefaut: dans(3), ton: 'neutre' },
   messagerie: { code: 'messagerie', libelle: 'Message laissé', joint: false, positif: false, tentative: true, relanceParDefaut: (d) => ajouterJours(d, 2), ton: 'neutre' },
   pas_interesse: { code: 'pas_interesse', libelle: 'Pas intéressé', joint: true, positif: false, tentative: false, relanceParDefaut: (d) => ajouterMois(d, 6), ton: 'negatif' },
   numero_errone: { code: 'numero_errone', libelle: 'Numéro erroné', joint: false, positif: false, tentative: false, relanceParDefaut: null, ton: 'negatif' },
@@ -63,6 +84,41 @@ export const RESULTATS: Record<CodeResultat, DefinitionResultat> = {
   offre_refusee: { code: 'offre_refusee', libelle: 'Offre refusée', joint: true, positif: false, tentative: false, relanceParDefaut: (d) => ajouterMois(d, 1), ton: 'neutre' },
   compromis: { code: 'compromis', libelle: 'Compromis signé', joint: true, positif: true, tentative: false, relanceParDefaut: (d) => ajouterMois(d, 1), ton: 'positif' },
   acte: { code: 'acte', libelle: 'Acte signé (acheté)', joint: true, positif: true, tentative: false, relanceParDefaut: null, ton: 'positif' },
+  hesitant: { code: 'hesitant', libelle: 'Propriétaire hésitant', joint: true, positif: false, tentative: false, relanceParDefaut: dans(15), ton: 'neutre' },
+  toujours_agence: { code: 'toujours_agence', libelle: 'Toujours en agence', joint: false, positif: false, tentative: false, relanceParDefaut: dans(30), ton: 'neutre' },
+  toujours_vide: { code: 'toujours_vide', libelle: 'Maison toujours vide', joint: false, positif: false, tentative: false, relanceParDefaut: dans(30), ton: 'neutre' },
+  plus_tard: { code: 'plus_tard', libelle: 'Vendre plus tard', joint: true, positif: false, tentative: false, relanceParDefaut: (d) => ajouterMois(d, 3), ton: 'neutre' },
+  annonce_retiree: { code: 'annonce_retiree', libelle: 'Annonce retirée', joint: false, positif: false, tentative: false, relanceParDefaut: dans(7), ton: 'neutre' },
+}
+
+/** V2 : action suggérée après chaque résultat (tableau des délais d'Adem). */
+export const ACTION_SUGGEREE: Partial<Record<CodeResultat, TypeAction>> = {
+  pas_reponse: 'appeler',
+  messagerie: 'appeler',
+  hesitant: 'appeler',
+  toujours_agence: 'verifier_annonce',
+  toujours_vide: 'repasser',
+  plus_tard: 'appeler',
+  offre_refusee: 'relancer_offre',
+  annonce_retiree: 'verifier_annonce',
+  interesse: 'rdv',
+  rdv: 'rdv',
+  visite: 'rdv',
+  rappeler: 'appeler',
+  introuvable: 'rechercher_proprio',
+  offre_faite: 'relancer_offre',
+  message_envoye: 'appeler',
+  pas_interesse: 'appeler',
+  pas_vendeur: 'appeler',
+}
+
+/**
+ * V2 : les résultats montrés d'abord pour un dossier (au plus 8), les autres restent sous « Autres résultats ».
+ */
+export function resultatsPrincipaux(categorie: 'annonce' | 'maison_vide', objectif: 'mandat' | 'achat'): CodeResultat[] {
+  const base: CodeResultat[] =
+    categorie === 'annonce' ? ['pas_reponse', 'hesitant', 'toujours_agence', 'plus_tard', 'annonce_retiree'] : ['pas_reponse', 'hesitant', 'toujours_vide', 'plus_tard', 'introuvable']
+  return objectif === 'achat' ? [...base, 'offre_refusee', 'interesse', 'visite'] : [...base, 'interesse', 'rdv']
 }
 
 /**

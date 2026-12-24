@@ -3,7 +3,7 @@ import { normaliserTelephone } from '@/domain/telephone'
 import { db as dbDefaut, type LinkimmoDB } from '../db'
 import { deriverPiste } from '../derives'
 import type { Objectif } from '@/domain/achat'
-import type { Adresse, Piste, SourceContact, TypeBien } from '../types'
+import type { Adresse, MotifCloture, Piste, SourceContact, TypeBien } from '../types'
 import { RepositoryBase, type Donnees } from './base'
 import { BienRepository, bienVide } from './biens'
 import { ContactRepository, contactVide } from './contacts'
@@ -166,6 +166,7 @@ export class PisteRepository extends RepositoryBase<Piste> {
           indices: s.indices,
           veilleProchaine: veille ? prochaineVeille(avecLien, maintenant) : null,
           prochaineRelanceAt: relance.toISOString(),
+          prochaineAction: !joignable && s.objectif === 'achat' ? 'rechercher_proprio' : 'appeler',
           notes: s.notes.trim(),
         },
         { demo },
@@ -178,6 +179,39 @@ export class PisteRepository extends RepositoryBase<Piste> {
   /** Pistes reliées à ce téléphone (via le contact) ou à cette annonce. */
   async parAnnonce(cle: string): Promise<Piste[]> {
     return this.db.pistes.where('_cleAnnonce').equals(cle).toArray()
+  }
+
+  /**
+   * V2 : clôture motivée. Le dossier part aux archives (jamais effacé, restaurable).
+   * « Ne plus contacter » bloque aussi le contact (appels et messages désactivés).
+   */
+  async cloturer(id: string, motif: MotifCloture, maintenant: Date = new Date()): Promise<Piste> {
+    return this.db.transaction('rw', [this.db.pistes, this.db.contacts, this.db.journal, this.db.outbox], async () => {
+      const piste = await this.get(id)
+      if (!piste) throw new Error('Dossier introuvable')
+      const gagne = motif === 'achete' || motif === 'mandat_signe'
+      const p = await this.modifier(id, {
+        statut: gagne ? 'gagne' : 'perdu',
+        cloture: { motif, le: maintenant.toISOString() },
+        prochaineRelanceAt: null,
+        prochaineAction: null,
+        archivedAt: maintenant.toISOString(),
+      })
+      if (motif === 'ne_plus_contacter' && piste.contactId) await this.contacts.modifier(piste.contactId, { nePasContacter: true, prochaineRelanceAt: null })
+      return p
+    })
+  }
+
+  /** V2 : rouvre un dossier clôturé, avec une relance demain (le blocage d'un contact reste à lever sur sa fiche). */
+  async rouvrir(id: string, maintenant: Date = new Date()): Promise<Piste> {
+    const relance = new Date(maintenant.getTime() + 86_400_000)
+    relance.setHours(9, 0, 0, 0)
+    return this.modifier(id, { statut: 'en_cours', cloture: null, archivedAt: null, prochaineRelanceAt: relance.toISOString() })
+  }
+
+  /** V2 : le bien a-t-il un dossier clôturé en « Ne plus contacter » ? */
+  async bienBloque(bienId: string): Promise<boolean> {
+    return (await this.duBien(bienId)).some((p) => p.cloture?.motif === 'ne_plus_contacter')
   }
 
   async duBien(bienId: string): Promise<Piste[]> {

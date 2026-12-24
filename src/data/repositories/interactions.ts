@@ -1,5 +1,5 @@
 import { statutApres } from '@/domain/prospection'
-import { appliquerResultat, RESULTATS, type CodeResultat } from '@/domain/resultats'
+import { ACTION_SUGGEREE, appliquerResultat, RESULTATS, type CodeResultat, type TypeAction } from '@/domain/resultats'
 import { db as dbDefaut, type LinkimmoDB } from '../db'
 import type { Interaction, TypeInteraction } from '../types'
 import { RepositoryBase } from './base'
@@ -18,6 +18,8 @@ export interface SaisieResultat {
   relance?: Date | null
   numero?: string | null
   quand?: Date
+  /** V2 : type de la prochaine action choisie (sinon celle suggérée par le résultat). */
+  action?: TypeAction | null
 }
 
 export class InteractionRepository extends RepositoryBase<Interaction> {
@@ -94,8 +96,13 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
             dernierResultat: s.resultat,
             statut: statutApres(piste.statut, s.resultat),
             alerte: null,
+            prochaineAction: suivi.prochaineRelanceAt ? (s.action ?? ACTION_SUGGEREE[s.resultat] ?? piste.prochaineAction ?? null) : null,
           })
-        else if (s.relance !== undefined) await this.pistes.modifier(piste.id, { prochaineRelanceAt: suivi.prochaineRelanceAt })
+        else if (s.relance !== undefined || s.action !== undefined)
+          await this.pistes.modifier(piste.id, {
+            prochaineRelanceAt: suivi.prochaineRelanceAt,
+            ...(s.action !== undefined ? { prochaineAction: s.action } : {}),
+          })
       }
 
       if (contact) {

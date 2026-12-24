@@ -72,6 +72,29 @@ describe('Repérage terrain', () => {
     expect(p.prochaineRelanceAt).not.toBeNull()
   })
 
+  it('V2 : clôture motivée, archives et « Ne plus contacter »', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ telephone: '0477 31 52 86', objectif: 'mandat' }), { maintenant })
+    expect(p.prochaineAction).toBe('appeler')
+    const c = await pistes.cloturer(p.id, 'ne_plus_contacter', maintenant)
+    expect(c).toMatchObject({ statut: 'perdu', cloture: { motif: 'ne_plus_contacter' }, prochaineRelanceAt: null })
+    expect(c.archivedAt).not.toBeNull()
+    expect((await contacts.get(p.contactId!))!.nePasContacter).toBe(true)
+    expect(await pistes.bienBloque(p.bienId)).toBe(true)
+    const r = await pistes.rouvrir(p.id, maintenant)
+    expect(r).toMatchObject({ statut: 'en_cours', cloture: null, archivedAt: null })
+    const g = await pistes.cloturer(r.id, 'mandat_signe', maintenant)
+    expect(g.statut).toBe('gagne')
+  })
+
+  it('V2 : le résultat pose l’action suggérée, ou celle choisie', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ categorie: 'maison_vide', objectif: 'achat' }), { maintenant })
+    expect(p.prochaineAction).toBe('rechercher_proprio')
+    await interactions.enregistrerResultat({ contactId: null, pisteId: p.id, type: 'note', resultat: 'toujours_vide', quand: maintenant })
+    expect((await pistes.get(p.id))!.prochaineAction).toBe('repasser')
+    await interactions.enregistrerResultat({ contactId: null, pisteId: p.id, type: 'note', resultat: 'toujours_vide', quand: maintenant, action: 'courrier' })
+    expect((await pistes.get(p.id))!.prochaineAction).toBe('courrier')
+  })
+
   it('repère le même bien par l’adresse ou à moins de 25 m', async () => {
     const p = await pistes.creerDepuisTerrain(saisie(), { maintenant })
     const parAdresse = await biens.similaires({ rue: 'R. de la Montagne', numero: '88', boite: '', cp: '6000', ville: '' }, null)

@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { objectifPiste, useActivite } from '@/app/activite'
-import { CalendarClock, FileText, Mail, MessageCircle, MessageSquare, NotebookPen, Phone, type LucideIcon } from 'lucide-react'
+import { CalendarClock, ChevronDown, FileText, ListTodo, Mail, MessageCircle, MessageSquare, NotebookPen, Phone, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { RelanceChoix } from '@/components/RelanceChoix'
 import { classesBouton } from '@/components/ui/Bouton'
@@ -16,7 +16,7 @@ import type { Contact, Piste } from '@/data/types'
 import { adresseCourte } from '@/features/prospection/affichage'
 import { ListeMessagesTypes } from '@/features/communication/MessageType'
 import { depuisDateLocale, versDateLocale } from '@/domain/dates'
-import { RESULTATS, resultatsPour, type CodeResultat } from '@/domain/resultats'
+import { ACTION_SUGGEREE, LIBELLE_ACTION, RESULTATS, resultatsPour, resultatsPrincipaux, TYPES_ACTION, type CodeResultat, type TypeAction } from '@/domain/resultats'
 import { heureOuvrable } from '@/domain/relance'
 import { formaterTelephone, ordreCanaux, type Canal } from '@/domain/telephone'
 import { nomAffiche } from '@/features/contacts/affichage'
@@ -110,7 +110,7 @@ const TITRE: Record<string, string> = {
   whatsapp: 'Message WhatsApp',
   sms: 'SMS',
   email: 'Email',
-  note: 'Noter un échange',
+  note: 'C’est fait : quel résultat ?',
 }
 
 function SaisieResultat({
@@ -127,9 +127,16 @@ function SaisieResultat({
   fermer: () => void
 }) {
   const activite = useActivite()
-  const choix = resultatsPour(canal, piste?.categorie ?? 'portefeuille', piste ? objectifPiste(piste, activite) : undefined)
+  const tous = resultatsPour(canal, piste?.categorie ?? 'portefeuille', piste ? objectifPiste(piste, activite) : undefined)
+  // V2 : pour un dossier, les résultats du tableau de relance d'abord ; tous les autres restent accessibles.
+  const principaux = piste ? resultatsPrincipaux(piste.categorie, objectifPiste(piste, activite)) : tous
+  const autres = piste ? tous.filter((c) => !principaux.includes(c)) : []
+  const [voirAutres, setVoirAutres] = useState(false)
+  const [changerAction, setChangerAction] = useState(false)
+  const choix = voirAutres ? [...principaux, ...autres] : principaux
   const suivi = piste ?? contact!
-  const [resultat, setResultat] = useState<CodeResultat | null>(canal === 'note' ? 'note' : null)
+  const [resultat, setResultat] = useState<CodeResultat | null>(canal === 'note' && !piste ? 'note' : null)
+  const [action, setAction] = useState<TypeAction | null>(piste?.prochaineAction ?? null)
   const [commentaire, setCommentaire] = useState('')
   const [relance, setRelance] = useState<string | null>(suivi.prochaineRelanceAt)
   const [relanceManuelle, setRelanceManuelle] = useState(false)
@@ -143,6 +150,7 @@ function SaisieResultat({
 
   const choisir = (code: CodeResultat) => {
     setResultat(code)
+    if (ACTION_SUGGEREE[code]) setAction(ACTION_SUGGEREE[code]!)
     // Relance proposée selon le résultat (demain pour « pas de réponse », +1 mois pour « rappeler »…)
     if (!relanceManuelle) {
       const defaut = RESULTATS[code].relanceParDefaut?.(new Date())
@@ -161,6 +169,7 @@ function SaisieResultat({
       commentaire,
       relance: relance ? new Date(relance) : null,
       numero,
+      ...(piste ? { action } : {}),
     })
     if (avecRdv && rdvAgenda && rdvJour) {
       const [a, m, j] = rdvJour.split('-').map(Number)
@@ -202,7 +211,45 @@ function SaisieResultat({
             </button>
           )
         })}
+        {autres.length > 0 && !voirAutres && (
+          <button type="button" onClick={() => setVoirAutres(true)} className="presse flex h-11 items-center gap-1 rounded-full px-4 text-sm font-bold text-doux ring-1 ring-bord">
+            Autres résultats <ChevronDown className="size-4" aria-hidden />
+          </button>
+        )}
       </div>
+      {piste && resultat && resultat !== 'ne_pas_rappeler' && (
+        <div>
+          <div className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-doux">
+            <ListTodo className="size-4" aria-hidden /> Prochaine action
+          </div>
+          {changerAction || !action ? (
+            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Prochaine action">
+              {TYPES_ACTION.map((a) => (
+                <button
+                  key={a.code}
+                  type="button"
+                  role="radio"
+                  aria-checked={action === a.code}
+                  onClick={() => {
+                    setAction(a.code)
+                    setChangerAction(false)
+                  }}
+                  className={`presse h-9 rounded-full px-3 text-[13px] font-bold transition ${action === a.code ? 'bg-nuit text-white' : 'bg-surface-2 text-texte'}`}
+                >
+                  {a.libelle}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-9 items-center rounded-full bg-nuit px-3 text-[13px] font-bold text-white">{LIBELLE_ACTION[action]}</span>
+              <button type="button" onClick={() => setChangerAction(true)} className="text-xs font-bold text-doux underline">
+                Changer
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {avecRdv && (
         <div className="rounded-2xl bg-primaire-doux p-3">
           <label className="flex items-center gap-2 text-sm font-bold text-primaire-texte">
@@ -218,10 +265,10 @@ function SaisieResultat({
         </div>
       )}
       <Zone rows={2} placeholder="Ce qui a été dit, prochaine étape…" aria-label="Commentaire" value={commentaire} onChange={(e) => setCommentaire(e.target.value)} />
-      {resultat !== 'ne_pas_rappeler' && (
+      {resultat !== 'ne_pas_rappeler' && (!piste || resultat) && (
         <div>
           <div className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-doux">
-            <CalendarClock className="size-4" aria-hidden /> Prochaine relance
+            <CalendarClock className="size-4" aria-hidden /> {piste ? 'Quand' : 'Prochaine relance'}
           </div>
           <RelanceChoix
             valeur={relance}
@@ -267,6 +314,8 @@ export function RetourAction() {
 
   if (!action?.afficher || contact === undefined || piste === undefined || (piste && bien === undefined)) return null
   if (!contact && !piste) return null
+  // Les fiches se chargent après l'action : attendre la bonne avant d'ouvrir la fenêtre.
+  if ((action.pisteId && piste?.id !== action.pisteId) || (action.contactId && contact?.id !== action.contactId)) return null
   const nom = piste && bien ? adresseCourte(bien) : contact ? nomAffiche(contact) : ''
   return (
     <Feuille titre={`${TITRE[action.canal]} · ${nom}`} ouverte fermer={terminerAction}>

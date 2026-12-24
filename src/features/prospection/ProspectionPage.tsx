@@ -35,7 +35,7 @@ const FILTRES: { code: Filtre; libelle: string }[] = [
   { code: 'appeler', libelle: 'À appeler' },
   { code: 'semaine', libelle: 'Cette semaine' },
   { code: 'gagne', libelle: 'Signés' },
-  { code: 'perdu', libelle: 'Abandonnés' },
+  { code: 'perdu', libelle: 'Archives' },
 ]
 
 const ETAPES: StatutPiste[] = ['a_contacter', 'en_cours', 'rdv', 'gagne']

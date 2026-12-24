@@ -5,6 +5,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  Ban,
   CalendarClock,
   Check,
   DoorOpen,
@@ -41,13 +42,13 @@ import { contacts, contactVide } from '@/data/repositories/contacts'
 import { interactions } from '@/data/repositories/interactions'
 import { photos as depotPhotos } from '@/data/repositories/photos'
 import { pistes } from '@/data/repositories/pistes'
-import { SOURCES_CONTACT, type Contact, type Piste } from '@/data/types'
+import { SOURCES_CONTACT, type Contact, type MotifCloture, type Piste } from '@/data/types'
 import { ecartJours } from '@/domain/dates'
 import { detecterSource } from '@/domain/liens'
 import type { Objectif } from '@/domain/achat'
 import { etapesPour, INDICES_INOCCUPATION, libelleEtape, prixLisible, scoreInoccupation } from '@/domain/prospection'
 import { libelleDernierContact } from '@/domain/relance'
-import { RESULTATS } from '@/domain/resultats'
+import { LIBELLE_ACTION, RESULTATS } from '@/domain/resultats'
 import { formaterTelephone } from '@/domain/telephone'
 import { noterEchange, ouvrirMenuContact } from '@/features/actions/actions'
 import { initiales, nomAffiche } from '@/features/contacts/affichage'
@@ -288,6 +289,15 @@ function HistoriquePiste({ piste }: { piste: Piste }) {
   )
 }
 
+const LIBELLE_CLOTURE: Record<MotifCloture, string> = {
+  achete: 'Maison achetée',
+  mandat_signe: 'Mandat signé',
+  vendu_tiers: 'Vendu à un tiers',
+  abandonne: 'Abandonné',
+  ne_plus_contacter: 'Ne plus contacter',
+}
+const MOTIFS = (objectif: Objectif): MotifCloture[] => [objectif === 'achat' ? 'achete' : 'mandat_signe', 'vendu_tiers', 'abandonne', 'ne_plus_contacter']
+
 export default function PistePage() {
   const { id = '' } = useParams()
   const retour = useRetour('/prospection')
@@ -297,6 +307,7 @@ export default function PistePage() {
   const contact = useLiveQuery(async () => (piste?.contactId ? ((await contacts.get(piste.contactId)) ?? null) : null), [piste?.contactId])
   const listePhotos = useLiveQuery(() => (piste ? depotPhotos.duBien(piste.bienId) : Promise.resolve([])), [piste?.bienId]) ?? []
   const [planifier, setPlanifier] = useState(false)
+  const [cloturer, setCloturer] = useState(false)
   const activite = useActivite()
 
   if (piste === null || bien === undefined || contact === undefined) return null
@@ -374,13 +385,15 @@ export default function PistePage() {
           <div className="min-w-0">
             <div className="text-xs font-semibold uppercase tracking-wider text-white/60">Prochaine action</div>
             <div className="mt-0.5 text-lg font-extrabold">
-              {texteRelance(couleur, piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null, maintenant)}
+              {piste.cloture
+                ? 'Dossier clôturé'
+                : `${piste.prochaineAction ? `${LIBELLE_ACTION[piste.prochaineAction]} · ` : ''}${texteRelance(couleur, piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null, maintenant)}`}
             </div>
             <div className="text-xs text-white/70">Dernier contact : {libelleDernierContact(piste.dernierContactAt ? new Date(piste.dernierContactAt) : null, maintenant)}</div>
           </div>
           {couleur === 'rouge' && <span className="shrink-0 rounded-full bg-suivi-rouge px-2.5 py-1 text-xs font-bold text-white">En retard</span>}
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className={`mt-3 grid grid-cols-2 gap-2 ${piste.cloture ? 'hidden' : ''}`}>
           <button type="button" onClick={() => noterEchange(contact?.id ?? null, piste.id)} className="presse flex h-11 items-center justify-center gap-2 rounded-full bg-ambre text-sm font-extrabold text-[#3a2600]">
             <Check className="size-4" aria-hidden /> C’est fait
           </button>
@@ -389,6 +402,23 @@ export default function PistePage() {
           </button>
         </div>
       </div>
+
+      {piste.cloture && (
+        <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3 text-sm">
+          <Archive className="size-5 shrink-0 text-doux" aria-hidden />
+          <span className="flex-1">
+            Clôturé : <strong>{LIBELLE_CLOTURE[piste.cloture.motif]}</strong>, le {new Date(piste.cloture.le).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' })}. Il est dans les archives.
+          </span>
+          <button type="button" onClick={() => void pistes.rouvrir(piste.id)} className={`${classesBouton('secondaire')} h-9 shrink-0 px-3 text-xs`}>
+            <ArchiveRestore className="size-4" aria-hidden /> Rouvrir
+          </button>
+        </div>
+      )}
+      {contact?.nePasContacter && (
+        <p className="flex items-center gap-2 rounded-2xl bg-suivi-rouge/10 p-3 text-sm font-bold text-suivi-rouge">
+          <Ban className="size-4 shrink-0" aria-hidden /> Ne plus contacter : appels et messages sont bloqués pour {nomAffiche(contact)}.
+        </p>
+      )}
 
       {/* Actions rapides */}
       <div className="grid grid-cols-4 gap-2">
@@ -468,10 +498,38 @@ export default function PistePage() {
       <HistoriquePiste piste={piste} />
       <PiecesJointes entite="pistes" entiteId={piste.id} />
 
-      <button type="button" onClick={basculerArchive} className={`${classesBouton('fantome')} mt-2 w-full text-doux`}>
-        {piste.archivedAt ? <ArchiveRestore className="size-4" aria-hidden /> : <Archive className="size-4" aria-hidden />}
-        {piste.archivedAt ? 'Restaurer la piste' : 'Archiver la piste'}
-      </button>
+      {piste.cloture ? null : piste.archivedAt ? (
+        <button type="button" onClick={basculerArchive} className={`${classesBouton('fantome')} mt-2 w-full text-doux`}>
+          <ArchiveRestore className="size-4" aria-hidden /> Restaurer la piste
+        </button>
+      ) : (
+        <button type="button" onClick={() => setCloturer(true)} className={`${classesBouton('fantome')} mt-2 w-full text-doux`}>
+          <Archive className="size-4" aria-hidden /> Clôturer le dossier
+        </button>
+      )}
+
+      <Feuille titre="Clôturer le dossier" ouverte={cloturer} fermer={() => setCloturer(false)}>
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-doux">Le dossier part dans les archives. Il n’est jamais effacé et peut être rouvert.</p>
+          {MOTIFS(objectif).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={async () => {
+                await pistes.cloturer(piste.id, m)
+                setCloturer(false)
+              }}
+              className={`presse flex h-12 items-center gap-2 rounded-2xl px-4 text-left text-sm font-bold ${
+                m === 'ne_plus_contacter' ? 'bg-suivi-rouge/10 text-suivi-rouge' : m === 'achete' || m === 'mandat_signe' ? 'bg-suivi-vert/12 text-suivi-vert' : 'bg-surface-2'
+              }`}
+            >
+              {m === 'ne_plus_contacter' ? <Ban className="size-4" aria-hidden /> : m === 'achete' || m === 'mandat_signe' ? <Check className="size-4" aria-hidden /> : <Archive className="size-4" aria-hidden />}
+              {LIBELLE_CLOTURE[m]}
+            </button>
+          ))}
+          <p className="text-xs text-doux">« Ne plus contacter » bloque aussi les appels et messages vers ce propriétaire, et vous prévient s’il réapparaît.</p>
+        </div>
+      </Feuille>
 
       <Feuille titre="Planifier une relance" ouverte={planifier} fermer={() => setPlanifier(false)}>
         <RelanceChoix

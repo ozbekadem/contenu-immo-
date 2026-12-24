@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { classer, priorite } from './priorite'
-import { appliquerResultat, type EtatSuiviContact } from './resultats'
+import { ACTION_SUGGEREE, appliquerResultat, resultatsPrincipaux, type EtatSuiviContact } from './resultats'
 
 const quand = new Date(2026, 8, 30, 14, 0)
 const etat: EtatSuiviContact = {
@@ -14,11 +14,27 @@ const etat: EtatSuiviContact = {
 }
 
 describe('appliquerResultat', () => {
-  it('pas de réponse : tentative comptée, pas de « dernier contact », relance demain 9 h', () => {
+  it('pas de réponse : tentative comptée, pas de « dernier contact », relance dans 3 jours à 9 h', () => {
     const e = appliquerResultat(etat, 'pas_reponse', quand)
     expect(e.tentatives).toBe(1)
     expect(e.dernierContactAt).toBeNull()
-    expect(new Date(e.prochaineRelanceAt!)).toEqual(new Date(2026, 9, 1, 9, 0))
+    expect(new Date(e.prochaineRelanceAt!)).toEqual(new Date(2026, 9, 3, 9, 0))
+  })
+
+  it('V2 : délais suggérés du tableau d’Adem', () => {
+    const jours = (code: Parameters<typeof appliquerResultat>[1]) =>
+      Math.round((new Date(appliquerResultat(etat, code, quand).prochaineRelanceAt!).setHours(0) - new Date(quand).setHours(0)) / 86_400_000)
+    expect(jours('hesitant')).toBe(15)
+    expect(jours('toujours_agence')).toBe(30)
+    expect(jours('toujours_vide')).toBe(30)
+    expect(jours('annonce_retiree')).toBe(7)
+    expect(jours('interesse')).toBe(3)
+    expect(new Date(appliquerResultat(etat, 'plus_tard', quand).prochaineRelanceAt!)).toEqual(new Date(2026, 11, 30, 14, 0))
+    expect(new Date(appliquerResultat(etat, 'offre_refusee', quand).prochaineRelanceAt!)).toEqual(new Date(2026, 9, 30, 14, 0))
+    expect(ACTION_SUGGEREE.toujours_vide).toBe('repasser')
+    expect(ACTION_SUGGEREE.annonce_retiree).toBe('verifier_annonce')
+    expect(resultatsPrincipaux('annonce', 'mandat')).toHaveLength(7)
+    expect(resultatsPrincipaux('maison_vide', 'achat')).toContain('offre_refusee')
   })
 
   it('personne jointe : dernier contact mis à jour, tentatives remises à zéro', () => {

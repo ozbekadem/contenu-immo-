@@ -74,7 +74,7 @@ export function TopAppels({ lignes }: { lignes: { suivable: Suivable; priorite: 
   )
 }
 
-const RACCOURCIS = DELAIS_RELANCE.filter((d) => d.code !== '6m')
+const RACCOURCIS = DELAIS_RELANCE.filter((d) => ['1j', '1s', '1m', '3m'].includes(d.code))
 
 /** « Aucune piste sans prochaine action » : chaque fiche active doit avoir une relance datée. */
 export function SansAction({ lignes }: { lignes: Suivable[] }) {
