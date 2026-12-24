@@ -48,6 +48,10 @@ copy(path.join(root, 'node_modules/leaflet/dist'), path.join(dist, 'vendor/leafl
 fs.mkdirSync(path.join(dist, 'vendor/inter'), { recursive: true });
 copy(path.join(root, 'node_modules/@fontsource-variable/inter/index.css'), path.join(dist, 'vendor/inter/index.css'));
 copy(path.join(root, 'node_modules/@fontsource-variable/inter/files'), path.join(dist, 'vendor/inter/files'));
+// Phase 6 : polices de la charte IMMO VISION pour le rapport d'estimation (licence SIL OFL)
+fs.mkdirSync(path.join(dist, 'vendor/report-fonts'), { recursive: true });
+copy(path.join(root, 'node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2'), path.join(dist, 'vendor/report-fonts/anton.woff2'));
+copy(path.join(root, 'node_modules/@fontsource-variable/exo-2/files/exo-2-latin-wght-normal.woff2'), path.join(dist, 'vendor/report-fonts/exo2.woff2'));
 fs.mkdirSync(path.join(dist, 'vendor/supabase'), { recursive: true });
 copy(path.join(root, 'node_modules/@supabase/supabase-js/dist/umd/supabase.js'), path.join(dist, 'vendor/supabase/supabase.js'));
 for (const f of fs.readdirSync(path.join(dist, 'vendor/leaflet'))) if (f.endsWith('.map') || f.includes('-src')) fs.rmSync(path.join(dist, 'vendor/leaflet', f));

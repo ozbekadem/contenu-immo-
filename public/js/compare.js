@@ -12,7 +12,7 @@ import { hydratePhotos } from './api.js';
 import { analyse, txDate } from './commercial.js';
 import { haversine, distance as fmtDist, esc, number, obtainedOf, askedOf } from './format.js';
 import { $, toast, icons } from './ui.js';
-import { isClient, streetLine, clientDistance, coverOf } from './client.js';
+import { isClient, streetLine, clientDistance, coverOf, unitLabel } from './client.js';
 
 export const MAX = 4;
 const SS = 'mpm_compare_v1';
@@ -160,7 +160,7 @@ function renderView() {
     return `<div class="cmp-photo">${coverOf(t) ? `<img class="skel" data-photo="${coverOf(t)}" alt="Photo principale">` : '<span class="np">Pas de photo</span>'}
       <span class="cmp-origin ${mk ? 'mk' : 'mine'}">${mk ? 'Référence du marché' : t.kind === 'vente' ? 'Ma vente' : 'Ma location'}</span>
       <button type="button" class="cmp-rm" data-rm="${t.id}" aria-label="Retirer ce bien de la comparaison">${icons.x}</button></div>
-    <div class="cmp-head"><b>${esc(streetLine(x.address))}${x.unit.label ? ` · ${esc(x.unit.label)}` : ''}</b>
+    <div class="cmp-head"><b>${esc(streetLine(x.address))}${unitLabel(x.unit.label) ? ` · ${esc(unitLabel(x.unit.label))}` : ''}</b>
       <small>${esc(x.address.postal_code)} ${esc(x.address.localite)}</small>
       <span class="cmp-kind"><i class="dot ${t.kind}"></i>${t.kind === 'vente' ? 'Vente' : 'Location'}</span>
       ${obtainedOf(t) == null ? '' : isRef ? `<span class="cmp-ref">Référence ${KIND_WORD[t.kind]}</span>`
@@ -207,6 +207,7 @@ function renderView() {
   view.innerHTML = `<header class="cmp-bar">
       <div class="cmp-title"><h2 id="cmp-title">Comparaison de ${list.length} biens</h2><small class="d-only">${expl}</small></div>
       <button type="button" class="btn btn-ghost d-only" data-act="new">Nouvelle comparaison</button>
+      ${isClient() ? '' : '<button type="button" class="btn btn-secondary" data-act="open-report">Rapport PDF</button>'}
       <button type="button" class="btn btn-secondary" data-act="close">Fermer</button></header>
     <div class="cmp-scroll" id="cmp-scroll">
       <div class="cmp-intro m-only"><span>${mixed ? 'Ventes et locations : écarts séparés.' : 'Écarts par rapport au bien de référence.'}${center ? ' Distances à vol d’oiseau depuis l’adresse recherchée.' : ''}</span><button type="button" class="btn btn-ghost" data-act="new">Nouvelle comparaison</button></div>
@@ -256,6 +257,6 @@ export function initCompare({ changed: cb } = {}) {
     else if (b.dataset.act === 'close') closeView();
     else if (b.dataset.act === 'new') { reset(); closeView(); }
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && viewOpen()) closeView(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && viewOpen() && !document.body.classList.contains('report-open')) closeView(); });
   renderTray();
 }

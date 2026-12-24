@@ -1,6 +1,6 @@
 // Liste des résultats, bandeau de contexte (territoire / rayon), filtres et messages « aucun résultat ».
 import { pickHtml } from './compare.js';
-import { isClient, streetLine, clientDistance } from './client.js';
+import { isClient, streetLine, clientDistance, unitLabel } from './client.js';
 import { store, RADII, PERIODS, BEDROOMS, computeResults, activeFilterCount, toComplete } from './store.js';
 import { txDate, txDateLong } from './commercial.js';
 import { euro, date, distance, m2, esc, plural, shortPrice, askOnly, askedOf } from './format.js';
@@ -18,8 +18,9 @@ export function typeLabel(t) { return store.config.propertyTypes[t] || 'Bien'; }
 // (un commerce devenu appartement garde son type de l'époque), à défaut la situation actuelle du lot.
 export function unitTitle(u, tx) {
   const t = typeLabel(tx?.property_type || u.property_type);
-  if (!u.label) return t;
-  return u.label.toLowerCase().startsWith(t.toLowerCase()) ? u.label : `${t} · ${u.label}`;
+  const label = unitLabel(u.label); // mode client : ni boîte, ni identifiant du logement
+  if (!label) return t;
+  return label.toLowerCase().startsWith(t.toLowerCase()) ? label : `${t} · ${label}`;
 }
 
 export function priceHtml(tx) {

@@ -1,6 +1,7 @@
 // Réglages : vue à l'ouverture, fond de carte, sauvegarde téléchargeable, archives, données de démonstration, déconnexion.
 import { isClient } from './client.js';
 import { clearOnLogout as clearCompare } from './compare.js';
+import { clearOnLogout as clearReport } from './report.js';
 import { api, sb, NetworkError } from './api.js';
 import { createBackup, restoreBackup, download } from './backup.js';
 import { store, defaultOrigin, setDefaultOrigin } from './store.js';
@@ -141,6 +142,7 @@ export async function openSettings() {
       await handlers.reload(); openSettings();
     } else if (b.dataset.act === 'logout') {
       clearCompare(); // la sélection à comparer ne survit pas à la déconnexion
+      clearReport(); // brouillon du rapport (textes, photos du bien) effacé de l'appareil
       await api('/logout', { method: 'POST' }).catch(() => {});
       location.reload();
     }

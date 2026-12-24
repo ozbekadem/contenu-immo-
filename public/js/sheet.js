@@ -134,7 +134,7 @@ export function initSheet(handlers) {
   $('#sheet-prev').addEventListener('click', () => step(-1));
   $('#sheet-next').addEventListener('click', () => step(1));
   document.addEventListener('keydown', (e) => {
-    if ($('#sheet').hidden || !$('#editor').hidden || lightboxOpen() || e.target.closest('input, textarea, select')) return;
+    if ($('#sheet').hidden || !$('#editor').hidden || lightboxOpen() || document.body.classList.contains('report-open') || e.target.closest('input, textarea, select')) return;
     if (e.key === 'Escape') handlers.close();
     else if (e.key === 'ArrowRight') step(1);
     else if (e.key === 'ArrowLeft') step(-1);

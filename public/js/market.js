@@ -4,6 +4,7 @@
 import { store, originCounts, marketStats, similarRange, originOf, computeResults } from './store.js';
 import { euro, esc } from './format.js';
 import { $ } from './ui.js';
+import { isClient } from './client.js';
 
 const nf = new Intl.NumberFormat('fr-BE', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('fr-BE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -30,6 +31,8 @@ export function toolsHtml(shown = null) {
   } else if (st.search?.mode === 'radius') {
     parts.push('<button type="button" class="btn btn-secondary sim-btn" data-mk="sim">Biens similaires au bien du client…</button>');
   }
+  // Phase 6 : rapport d'estimation (mode professionnel uniquement)
+  if (st.search && !isClient()) parts.push('<button type="button" class="btn btn-secondary rp-open-btn" data-act="open-report">Rapport d’estimation PDF…</button>');
   if (market) {
     // en « Tout », les résultats affichés sont déjà ceux de toutes les origines : pas de second calcul
     const base = st.origin === 'all' && shown ? shown : computeResults(st, { origin: 'all' });

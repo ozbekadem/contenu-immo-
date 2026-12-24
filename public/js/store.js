@@ -191,12 +191,13 @@ const median = (xs) => {
 // sont comptés : une référence connue seulement par son prix demandé (annonce) n'entre jamais dans un calcul.
 // Chaque chiffre donne le nombre de références réellement utilisées. Le m² : surface habitable connue, jamais
 // pour un terrain ou un garage. Les fiches de démonstration ne sont pas mélangées aux vraies.
-export function marketStats(state = store.state, base = null) {
+// Phase 6 : origin = 'moi' donne les mêmes chiffres pour mes transactions, toujours dans un bloc séparé.
+export function marketStats(state = store.state, base = null, origin = 'marche') {
   const kinds = state.similar || state.kind === 'vente' ? ['vente'] : state.kind === 'location' ? ['location'] : ['vente', 'location'];
   // Les résultats « toutes origines » déjà calculés suffisent : on n'y garde que les transactions du marché.
-  const all = base || computeResults({ ...state, kind: kinds.length > 1 ? 'all' : kinds[0] }, { origin: 'marche' });
+  const all = base || computeResults({ ...state, kind: kinds.length > 1 ? 'all' : kinds[0] }, { origin });
   return kinds.map((kind) => {
-    const rows = all.map((r) => r.txs.filter((t) => originOf(t) === 'marche' && t.kind === kind)).filter((txs) => txs.length)
+    const rows = all.map((r) => r.txs.filter((t) => originOf(t) === origin && t.kind === kind)).filter((txs) => txs.length)
       .map((txs, i) => ({ tx: txs[0], demo: txs[0].is_demo }));
     const real = rows.filter((r) => !r.demo);
     const use = real.length ? real : rows; // que des fiches de démonstration : calcul sur la démonstration

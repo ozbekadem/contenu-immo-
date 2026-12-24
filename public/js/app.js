@@ -11,6 +11,7 @@ import { initEditor, openEditor, editorOpen } from './editor.js';
 import { initSettings, openSettings } from './settings.js';
 import { initCompare, prune as pruneCompare, rerender as rerenderCompare } from './compare.js';
 import { initClient, isClient } from './client.js';
+import { initReport, closeReport } from './report.js';
 import { closeLightbox } from './lightbox.js';
 import { loadBackupStatus, backupAlertText } from './autobackup.js';
 
@@ -121,9 +122,12 @@ async function startApp() {
   swipePanel();
   initProgressiveList();
   initMarketTools();
+  // Phase 6 : rapport d'estimation PDF (préparé en mode professionnel)
+  initReport();
   // Phase 5 : mode présentation client (bouton dans la barre du haut)
   await initClient({ changed: () => {
     closeLightbox();
+    if (isClient()) closeReport();
     if (isClient()) { $('#settings').hidden = true; closeSuggestions(); }
     refresh({ keepScroll: true });
     if (store.state.selected?.addressId && !store.state.selected.unitId && !$('#sheet').hidden) renderUnitChooser(store.state.selected.addressId);

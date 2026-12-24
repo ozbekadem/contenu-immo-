@@ -17,12 +17,28 @@ let hidden = new Set();
 let onChange = () => {};
 
 export const isClient = () => on;
-export const photoHidden = (id) => Boolean(id) && on && hidden.has(id);
-export const visiblePhotos = (photos) => (on ? (photos || []).filter((p) => !hidden.has(p.id)) : photos || []);
+// Phase 6 : le rapport PDF applique les règles du mode client même depuis le mode professionnel
+let forced = 0;
+const rules = () => on || forced > 0;
+export function withClientRules(fn) { forced++; try { return fn(); } finally { forced--; } }
+export const photoHidden = (id) => Boolean(id) && rules() && hidden.has(id);
+export const visiblePhotos = (photos) => (rules() ? (photos || []).filter((p) => !hidden.has(p.id)) : photos || []);
 export const coverOf = (tx) => (tx?.photo_id && !photoHidden(tx.photo_id) ? tx.photo_id : null);
 
 // Adresse d'une référence : sans numéro en mode client
-export const streetLine = (a) => `${a.street}${a.number && !on ? ' ' + a.number : ''}`;
+export const streetLine = (a) => `${a.street}${a.number && !rules() ? ' ' + a.number : ''}`;
+
+// Libellé du lot (« Boîte ou unité », texte libre) : en mode client, jamais de numéro de boîte ni d'identifiant
+// du logement (« Bte 2 », « Appartement 011 », « App. 2B »…). Seul l'étage reste, s'il est indiqué.
+export function unitLabel(label) {
+  if (!label || !rules()) return label || '';
+  const s = String(label).toLowerCase();
+  if (/\brez\b|rez-de-chauss/.test(s)) return 'Rez-de-chaussée';
+  const m = s.match(/(?:^|[\s,(–-])(\d{1,2})\s*(er|ère|re|e|ème|eme)\b(?!\s*\d)/);
+  if (m) return `${m[1]}${m[1] === '1' ? 'er' : 'e'} étage`;
+  for (const [re, w] of [[/dernier étage/, 'Dernier étage'], [/sous-sol/, 'Sous-sol'], [/penthouse/, 'Penthouse'], [/duplex/, 'Duplex'], [/triplex/, 'Triplex'], [/mansard/, 'Mansardé'], [/\bstudio\b/, 'Studio'], [/\bloft\b/, 'Loft']]) if (re.test(s)) return w;
+  return '';
+}
 
 // Distance : arrondie en mode client (jamais au mètre près)
 export function clientDistance(m) {
@@ -36,7 +52,7 @@ export function clientDistance(m) {
 // une adresse donnée) en mode client, pour ne pas révéler la localisation exacte.
 const cache = new Map();
 export function shownPos(a) {
-  if (!on) return { lat: a.lat, lng: a.lng };
+  if (!rules()) return { lat: a.lat, lng: a.lng };
   let p = cache.get(a.id);
   if (!p) {
     let h = 2166136261;
@@ -49,7 +65,7 @@ export function shownPos(a) {
   return p;
 }
 
-async function loadHidden() {
+export async function loadHidden() {
   try { hidden = new Set(await api('/photos/client-hidden')); } catch { /* hors connexion : on garde la liste connue */ }
 }
 function apply() {
