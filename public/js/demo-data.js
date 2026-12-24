@@ -40,11 +40,17 @@ export const DEMO = [
   {
     address: { street: 'Rue Fictive du Marché', number: '9', postal_code: '6060', localite: 'Gilly', commune: 'Charleroi', commune_ins: '52011', lat: 50.4290, lng: 4.4925 },
     units: [{ label: null, property_type: 'maison', bedrooms: 3, living_area: 120, land_area: 250, garden: 1, terrace: 0, parking: 0,
-      transactions: [{ kind: 'vente', tx_date: '2025-01-20', price: 205000, condition: 'bon', peb: 'D', notes: null, origin: 'marche' }] }],
+      transactions: [{ kind: 'vente', tx_date: '2025-01-20', price: 205000, asking_price: 219000, condition: 'bon', peb: 'D', notes: null, origin: 'marche', source: 'Démo : confrère' }] }],
   },
   {
     address: { street: 'Avenue de la Référence', number: '41', postal_code: '6200', localite: 'Châtelineau', commune: 'Châtelet', commune_ins: '52012', lat: 50.4232, lng: 4.5095 },
     units: [{ label: null, property_type: 'maison', bedrooms: 4, living_area: 160, land_area: 480, garden: 1, terrace: 1, parking: 1,
-      transactions: [{ kind: 'vente', tx_date: '2024-11-08', price: 268000, condition: 'renove', peb: 'C', notes: null, origin: 'marche' }] }],
+      transactions: [{ kind: 'vente', tx_date: '2024-11-08', price: 268000, condition: 'renove', peb: 'C', notes: null, origin: 'marche', source: 'Démo : notaire' }] }],
+  },
+  // Référence du marché connue seulement par son annonce : prix demandé, prix obtenu inconnu (jamais compté)
+  {
+    address: { street: 'Rue de l’Annonce', number: '5', postal_code: '6060', localite: 'Gilly', commune: 'Charleroi', commune_ins: '52011', lat: 50.4268, lng: 4.4962 },
+    units: [{ label: null, property_type: 'maison', bedrooms: 3, living_area: 135, land_area: 300, garden: 1, terrace: 1, parking: 0,
+      transactions: [{ kind: 'vente', tx_date: '2025-06-02', price: null, asking_price: 239000, condition: 'bon', peb: 'D', notes: null, origin: 'marche', source: 'Démo : annonce en ligne' }] }],
   },
 ];

@@ -45,8 +45,8 @@ export function analyse(t) {
   if (t.closing_date && exact && ev !== 'acte') k.closing = days(t.tx_date, t.closing_date);
   steps.push({
     key: true,
-    label: !vente ? `Signature du bail · ${euro(obtained)} HC`
-      : ev === 'acte' ? `Acte authentique · ${euro(obtained)} obtenus` : ev === 'compromis' ? `Compromis · ${euro(obtained)} obtenus` : `Vente · ${euro(obtained)} obtenus`,
+    label: !vente ? `Signature du bail · ${obtained ? `${euro(obtained)} HC` : 'loyer obtenu inconnu'}`
+      : `${ev === 'acte' ? 'Acte authentique' : ev === 'compromis' ? 'Compromis' : 'Vente'} · ${obtained ? `${euro(obtained)} obtenus` : 'prix obtenu inconnu'}`,
     when: [exact ? date(t.tx_date) : `en ${t.tx_date.slice(0, 4)} (date exacte inconnue)`,
       k.lastGap != null ? `${pctLabel(k.lastGap)} / dernier ${vente ? 'prix' : 'loyer'} demandé` : (k.initialGap != null ? `${pctLabel(k.initialGap)} / ${vente ? 'prix' : 'loyer'} demandé` : ''),
       !vente && t.charges != null ? `charges ${euro(t.charges)}` : '',

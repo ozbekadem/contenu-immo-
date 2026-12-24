@@ -1,7 +1,7 @@
 // Liste des résultats, bandeau de contexte (territoire / rayon), filtres et messages « aucun résultat ».
 import { store, RADII, PERIODS, BEDROOMS, computeResults, activeFilterCount, toComplete } from './store.js';
 import { txDate, txDateLong } from './commercial.js';
-import { euro, date, distance, m2, esc, plural, shortPrice } from './format.js';
+import { euro, date, distance, m2, esc, plural, shortPrice, askOnly, askedOf } from './format.js';
 import { $, $$, badge, icons } from './ui.js';
 import { communeInfo } from './search.js';
 import { toolsHtml } from './market.js';
@@ -21,6 +21,9 @@ export function unitTitle(u, tx) {
 }
 
 export function priceHtml(tx) {
+  if (askOnly(tx)) {
+    return `<span class="price price-asked">${euro(askedOf(tx))}</span> <small>${tx.kind === 'vente' ? '' : '/mois HC · '}demandé · obtenu inconnu</small>`;
+  }
   return tx.kind === 'vente'
     ? `<span class="price">${euro(tx.price)}</span>`
     : `<span class="price">${euro(tx.rent)}</span> <small>/mois HC</small>`;

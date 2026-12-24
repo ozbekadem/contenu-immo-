@@ -26,7 +26,7 @@ function emptyUnit() {
 }
 function emptyTx(kind = 'vente') {
   return { id: uuid(), kind, tx_date: '', tx_date_precision: 'jour', price: '', asking_price: '', rent: '', charges: '', asking_rent: '', condition: '', peb: '', notes: '', photo_id: null,
-    listed_on: '', price_changes: [], closing_date: '', tx_date_event: 'compromis', features_review: null, review_ok: false, existing: false, origin: 'moi' };
+    listed_on: '', price_changes: [], closing_date: '', tx_date_event: 'compromis', features_review: null, review_ok: false, existing: false, origin: 'moi', source: '' };
 }
 const numStr = (v) => (v == null ? '' : String(v).replace('.', ','));
 
@@ -86,7 +86,7 @@ export async function openEditor(mode, opts = {}) {
         charges: numStr(t.charges), asking_rent: numStr(t.asking_rent), condition: t.condition || '', peb: t.peb || '', notes: t.notes || '', photo_id: t.photo_id,
         listed_on: t.listed_on ? fmtDate(t.listed_on) : '', closing_date: t.closing_date ? fmtDate(t.closing_date) : '', tx_date_event: t.tx_date_event ?? null,
         price_changes: (t.price_changes || []).map((c) => ({ date: fmtDate(c.date), amount: numStr(c.amount) })),
-        features_review: t.features_review || null, review_ok: false, existing: true, origin: t.origin || 'moi' };
+        features_review: t.features_review || null, review_ok: false, existing: true, origin: t.origin || 'moi', source: t.source || '' };
       f.photos = await Promise.all((t.photos || []).map(async (ph) => ({
         id: ph.id, room: ph.room || '', uploaded: true, url: await photoUrl(ph.id).catch(() => '') })));
     }
@@ -240,7 +240,24 @@ function dateField() {
       <button type="button" role="radio" data-devent="compromis" aria-checked="${ev === 'compromis'}">Compromis</button>
       <button type="button" role="radio" data-devent="acte" aria-checked="${ev === 'acte'}">Acte (compromis inconnu)</button></div>`}</div>`;
 }
+// Référence du marché : prix demandé (annonce) et prix réellement obtenu côte à côte, clairement distingués,
+// le prix obtenu pouvant rester inconnu ; et la source de l'information. Mes transactions : inchangé.
+function marketPriceFields() {
+  return `<div data-show="vente" class="grid-2 market-prices">
+      ${field('tx.asking_price', 'Prix demandé (annonce)', { mode: 'numeric', suffix: '€' })}
+      ${field('tx.price', 'Prix réellement obtenu, si connu', { mode: 'numeric', suffix: '€' })}
+    </div>
+    <div data-show="location" class="grid-2 market-prices">
+      ${field('tx.asking_rent', 'Loyer demandé (annonce)', { mode: 'numeric', suffix: '€/mois HC' })}
+      ${field('tx.rent', 'Loyer réellement obtenu, si connu', { mode: 'numeric', suffix: '€/mois HC' })}
+      ${field('tx.charges', 'Charges mensuelles', { mode: 'numeric', suffix: '€/mois', opt: true })}
+    </div>
+    <p class="field-hint market-price-hint">Au moins un des deux montants. Seuls les montants réellement obtenus comptent dans les prix du marché ; un prix d’annonce n’y entre jamais.</p>
+    ${field('tx.source', 'Source', { opt: true, max: 120, placeholder: 'ex. annonce Immoweb, notaire, confrère, propriétaire' })}`;
+}
+const isMarket = () => f.tx.origin === 'marche';
 function priceFields({ asking = true } = {}) {
+  if (isMarket()) return marketPriceFields();
   return `<div data-show="vente" class="grid-2">
       ${field('tx.price', 'Prix réellement obtenu', { mode: 'numeric', suffix: '€' })}
       ${asking ? field('tx.asking_price', 'Prix initialement demandé', { mode: 'numeric', suffix: '€', opt: true }) : ''}
@@ -263,6 +280,7 @@ function condPeb() {
 }
 // Commercialisation : mise en vente / location, changements de prix, acte / début du bail, calculs en direct
 function commercialBody({ asking = false } = {}) {
+  if (isMarket()) asking = false; // déjà dans « L'essentiel » pour une référence du marché
   const loc = f.tx.kind === 'location';
   return `<div class="grid-2">
       ${field('tx.listed_on', loc ? 'Date de mise en location' : 'Date de mise en vente', { mode: 'numeric', placeholder: 'jj/mm/aaaa', max: 10, opt: true })}
@@ -476,7 +494,7 @@ function bind() {
       $$('.origin-toggle [data-origin]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
       const h = $('#origin-hint');
       if (h) h.textContent = f.tx.origin === 'marche' ? 'Bien que je n’ai pas réalisé moi-même : repère gris sur la carte, compté dans les prix du marché. Photos facultatives.' : 'Réalisée par moi : repère en couleur sur la carte.';
-      saveDraft(); return;
+      saveDraft(); rerenderKeepScroll(); return; // champs de prix et source propres au marché
     }
     if (b.dataset.kind) {
       if (f.tx.kind === b.dataset.kind) return;
@@ -879,14 +897,17 @@ function buildPayload() {
     features_review: t.features_review && !t.review_ok ? t.features_review : null,
     listed_on: optDate('tx.listed_on', t.listed_on), price_changes: changes,
     closing_date: t.kind === 'vente' && t.tx_date_event === 'acte' ? null : optDate('tx.closing_date', t.closing_date),
-    tx_date_event: t.kind === 'vente' ? (t.tx_date_event || null) : null, origin: t.origin === 'marche' ? 'marche' : 'moi' };
+    tx_date_event: t.kind === 'vente' ? (t.tx_date_event || null) : null, origin: t.origin === 'marche' ? 'marche' : 'moi',
+    source: t.origin === 'marche' ? (String(t.source || '').trim().slice(0, 120) || null) : null };
+  const market = tx.origin === 'marche';
   if (t.kind === 'vente') {
-    tx.price = num('tx.price', t.price, { req: true, label: 'le prix réellement obtenu' });
     tx.asking_price = num('tx.asking_price', t.asking_price);
+    // marché : le prix obtenu peut rester inconnu si le prix demandé est connu
+    tx.price = num('tx.price', t.price, { req: !market || !tx.asking_price, label: market ? 'le prix réellement obtenu ou, à défaut, le prix demandé' : 'le prix réellement obtenu' });
   } else {
-    tx.rent = num('tx.rent', t.rent, { req: true, label: 'le loyer mensuel hors charges' });
-    tx.charges = num('tx.charges', t.charges);
     tx.asking_rent = num('tx.asking_rent', t.asking_rent);
+    tx.rent = num('tx.rent', t.rent, { req: !market || !tx.asking_rent, label: market ? 'le loyer réellement obtenu ou, à défaut, le loyer demandé' : 'le loyer mensuel hors charges' });
+    tx.charges = num('tx.charges', t.charges);
   }
   const address = { id: a.id, street: a.street, number: a.number, postal_code: a.postal_code, localite: a.localite, commune: a.commune, commune_ins: a.commune_ins, lat: a.lat, lng: a.lng, position_source: a.position_source };
   const photos = f.photos.map((p) => ({ id: p.id, room: p.room || null }));

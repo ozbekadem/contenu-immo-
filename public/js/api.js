@@ -101,7 +101,7 @@ async function selectAll(table, columns, modify = (q) => q) {
 }
 
 const TX_LIST = 'id,unit_id,kind,tx_date,tx_date_precision,price,asking_price,rent,charges,asking_rent,condition,peb,photo_id,is_demo,has_notes,created_at,updated_at,'
-  + 'property_type,bedrooms,living_area,land_area,garden,terrace,parking,features_review,listed_on,price_changes,closing_date,tx_date_event,origin';
+  + 'property_type,bedrooms,living_area,land_area,garden,terrace,parking,features_review,listed_on,price_changes,closing_date,tx_date_event,origin,source';
 
 // Phase 3 (ouverture rapide) : toute la liste en une réponse compacte, voir list_references() dans la base.
 // L'ordre des valeurs suit exactement celui de la fonction SQL.
@@ -109,7 +109,7 @@ const A_COLS = ['id', 'street', 'number', 'postal_code', 'localite', 'commune', 
 const U_COLS = ['id', 'address_id', 'label', 'property_type', 'bedrooms', 'living_area', 'land_area', 'garden', 'terrace', 'parking', 'is_demo', 'updated_at'];
 const T_COLS = ['id', 'unit_id', 'kind', 'tx_date', 'tx_date_precision', 'price', 'asking_price', 'rent', 'charges', 'asking_rent', 'condition', 'peb',
   'photo_id', 'is_demo', 'has_notes', 'property_type', 'bedrooms', 'living_area', 'land_area', 'garden', 'terrace', 'parking', 'features_review',
-  'listed_on', 'price_changes', 'closing_date', 'tx_date_event', 'origin'];
+  'listed_on', 'price_changes', 'closing_date', 'tx_date_event', 'origin', 'source'];
 const toRows = (cols, arr) => arr.map((v) => { const o = {}; for (let i = 0; i < cols.length; i++) o[cols[i]] = v[i]; return o; });
 
 async function listCompact() {
@@ -220,7 +220,7 @@ async function setArchived(id, archived) {
 }
 
 async function listArchived() {
-  const { data: txs } = await run(() => sb.from('transactions').select('id,unit_id,kind,tx_date,price,rent,archived_at')
+  const { data: txs } = await run(() => sb.from('transactions').select('id,unit_id,kind,tx_date,price,rent,asking_price,asking_rent,archived_at')
     .not('archived_at', 'is', null).order('archived_at', { ascending: false }));
   if (!txs.length) return [];
   const unitIds = [...new Set(txs.map((t) => t.unit_id))];

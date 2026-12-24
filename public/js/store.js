@@ -3,6 +3,18 @@ import { haversine, norm } from './format.js';
 
 const SS_KEY = 'mpm_state_v1';
 const LS_MAP = 'mpm_map_v1';
+const LS_PREFS = 'mpm_prefs_v1';
+const ORIGINS = ['all', 'moi', 'marche'];
+// Vue affichée à l'ouverture (Réglages) : « Mes transactions » par défaut. Propre à chaque appareil.
+export function defaultOrigin() {
+  try { const v = JSON.parse(localStorage.getItem(LS_PREFS))?.defaultOrigin; return ORIGINS.includes(v) ? v : 'moi'; } catch { return 'moi'; }
+}
+export function setDefaultOrigin(v) {
+  if (!ORIGINS.includes(v)) return;
+  let p = {};
+  try { p = JSON.parse(localStorage.getItem(LS_PREFS)) || {}; } catch { /* ignore */ }
+  try { localStorage.setItem(LS_PREFS, JSON.stringify({ ...p, defaultOrigin: v })); } catch { /* ignore */ }
+}
 
 export const RADII = [500, 1000, 3000];
 export const PERIODS = { '12m': '12 derniers mois', '3y': '3 dernières années', '5y': '5 dernières années', '10y': '10 dernières années' };
@@ -11,7 +23,7 @@ export const BEDROOMS = [1, 2, 3, 4];
 const defaults = () => ({
   kind: 'all',
   filters: { types: [], minBedrooms: null, garden: false, period: null, toCheck: false },
-  origin: 'all', // phase 3 : 'all' | 'moi' (mes ventes et locations) | 'marche' (références du marché)
+  origin: defaultOrigin(), // phase 3 : 'all' | 'moi' (mes transactions : ventes et locations) | 'marche' (références du marché)
   similar: null, // biens similaires au bien du client : { type, bedrooms, area } (ventes uniquement)
   search: null, // { mode: 'territory', level, ins, cp, name, commune, bbox } | { mode: 'radius', label, sub, lat, lng, radius }
   selected: null, // { addressId, unitId, txId }
@@ -28,7 +40,7 @@ export const store = {
   load() {
     try { Object.assign(this.state, JSON.parse(sessionStorage.getItem(SS_KEY)) || {}); } catch { /* ignore */ }
     this.state.filters = { ...defaults().filters, ...this.state.filters };
-    if (!['all', 'moi', 'marche'].includes(this.state.origin)) this.state.origin = 'all';
+    if (!ORIGINS.includes(this.state.origin)) this.state.origin = defaultOrigin();
   },
   save() {
     try { sessionStorage.setItem(SS_KEY, JSON.stringify(this.state)); } catch { /* ignore */ }
@@ -63,6 +75,14 @@ export const store = {
     return null;
   },
   findAddress(id) { return this.addresses.find((a) => a.id === id) || null; },
+  // Au moins une référence du marché ? (mémorisé tant que la liste chargée ne change pas)
+  hasMarket() {
+    if (this._mk?.a === this.addresses) return this._mk.v;
+    let v = false;
+    for (const a of this.addresses) { for (const u of a.units) if (u.transactions.some((t) => t.origin === 'marche')) { v = true; break; } if (v) break; }
+    this._mk = { a: this.addresses, v };
+    return v;
+  },
 };
 
 function periodStart(p) {
@@ -110,6 +130,7 @@ export function isSimilar(t, sim) {
 
 export function computeResults(state = store.state, { ignoreSearch = false, radius, origin = state.origin || 'all' } = {}) {
   const { filters: f, search, similar } = state;
+  if (origin !== 'all' && !store.hasMarket()) origin = 'all'; // aucune référence du marché : la bascule n'existe pas
   const kind = similar ? 'vente' : state.kind;
   const from = periodStart(f.period);
   const results = [];
@@ -148,8 +169,8 @@ export function activeFilterCount(f) {
   return f.types.length + (f.minBedrooms != null ? 1 : 0) + (f.garden ? 1 : 0) + (f.period ? 1 : 0) + (f.toCheck ? 1 : 0);
 }
 
-// Nombre de biens par origine pour la bascule « Tout · Mes ventes · Marché » (mêmes filtres et recherche).
-// Un seul calcul : un bien compte dans « Mes ventes » s'il a au moins une transaction à moi qui correspond.
+// Nombre de biens par origine pour la bascule « Tout · Mes transactions · Marché » (mêmes filtres et recherche).
+// Un seul calcul : un bien compte dans « Mes transactions » s'il a au moins une transaction à moi qui correspond.
 export function originCounts(state = store.state, base = computeResults(state, { origin: 'all' })) {
   let moi = 0, marche = 0;
   for (const r of base) {
@@ -164,20 +185,26 @@ const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
-// Prix du marché : 3 chiffres, sur les seules références du marché de la sélection affichée (jamais mes ventes).
-// Ventes (ou locations si « Locations » est choisi) ; le m² seulement si la surface habitable est connue,
-// jamais pour les terrains et les garages. Les fiches de démonstration ne sont pas mélangées aux vraies.
+// Prix du marché, sur les seules références du marché de la sélection affichée (jamais mes transactions).
+// Ventes et locations strictement séparées : un bloc par genre (les deux en « Tout », un seul si « Ventes » ou
+// « Locations » est choisi, ventes seulement pour les biens similaires). Seuls les montants RÉELLEMENT OBTENUS
+// sont comptés : une référence connue seulement par son prix demandé (annonce) n'entre jamais dans un calcul.
+// Chaque chiffre donne le nombre de références réellement utilisées. Le m² : surface habitable connue, jamais
+// pour un terrain ou un garage. Les fiches de démonstration ne sont pas mélangées aux vraies.
 export function marketStats(state = store.state, base = null) {
-  const kind = state.similar ? 'vente' : state.kind === 'location' ? 'location' : 'vente';
-  // Les résultats « toutes origines » déjà calculés suffisent : on n'y garde que les transactions du marché
-  // du genre voulu (mêmes filtres, même recherche), sans refaire tout le calcul.
-  const rows = base
-    ? base.map((r) => ({ ...r, txs: r.txs.filter((t) => originOf(t) === 'marche' && t.kind === kind) })).filter((r) => r.txs.length).map((r) => ({ ...r, tx: r.txs[0] }))
-    : computeResults({ ...state, kind }, { origin: 'marche' });
-  const real = rows.filter((r) => !r.unit.is_demo);
-  const use = real.length ? real : rows; // que des fiches de démonstration : calcul sur la démonstration
-  const amount = (t) => (kind === 'vente' ? t.price : t.rent);
-  const txs = use.map((r) => r.tx).filter((t) => amount(t) > 0);
-  const per = txs.filter((t) => t.living_area > 0 && !['terrain', 'garage'].includes(t.property_type)).map((t) => amount(t) / t.living_area);
-  return { kind, n: txs.length, med: median(txs.map(amount)), m2: median(per), nm2: per.length, demo: !real.length && rows.length > 0 };
+  const kinds = state.similar || state.kind === 'vente' ? ['vente'] : state.kind === 'location' ? ['location'] : ['vente', 'location'];
+  // Les résultats « toutes origines » déjà calculés suffisent : on n'y garde que les transactions du marché.
+  const all = base || computeResults({ ...state, kind: kinds.length > 1 ? 'all' : kinds[0] }, { origin: 'marche' });
+  return kinds.map((kind) => {
+    const rows = all.map((r) => r.txs.filter((t) => originOf(t) === 'marche' && t.kind === kind)).filter((txs) => txs.length)
+      .map((txs, i) => ({ tx: txs[0], demo: txs[0].is_demo }));
+    const real = rows.filter((r) => !r.demo);
+    const use = real.length ? real : rows; // que des fiches de démonstration : calcul sur la démonstration
+    const amount = (t) => (kind === 'vente' ? t.price : t.rent);
+    const txs = use.map((r) => r.tx);
+    const got = txs.filter((t) => amount(t) > 0);
+    const per = got.filter((t) => t.living_area > 0 && !['terrain', 'garage'].includes(t.property_type)).map((t) => amount(t) / t.living_area);
+    return { kind, n: txs.length, nObt: got.length, askOnly: txs.length - got.length, med: median(got.map(amount)), m2: median(per), nm2: per.length,
+      demo: !real.length && rows.length > 0 };
+  }).filter((b) => b.n);
 }

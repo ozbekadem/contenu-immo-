@@ -1,5 +1,6 @@
-// Tests de la phase 3 : « Ma vente » ou « Référence du marché », repères distincts, bascule Tout / Mes ventes / Marché,
-// prix du marché en 3 chiffres (jamais mes ventes), biens similaires au bien du client, sauvegarde et migration.
+// Tests de la phase 3 : « Ma vente » ou « Référence du marché », repères distincts, bascule Tout / Mes transactions / Marché,
+// prix du marché (jamais mes transactions, jamais un prix d'annonce, nombre de références par chiffre, ventes et
+// locations séparées), vue à l'ouverture, prix demandé / obtenu et source, biens similaires, sauvegarde et migration.
 // Base de test LOCALE uniquement. Données fictives (marquées démo), supprimées à la fin.
 // Usage : DB_URL=… MPM_USER=… MPM_PASSWORD=… node tests/phase3-marche.mjs
 import { createRequire } from 'node:module';
@@ -140,6 +141,20 @@ await step('Migration sur une base jetable : toutes les transactions existantes 
     call({ ...tx, origin: 'moi' });
     assert.equal(psql("select origin from public.transactions where id = '00000000-0000-0000-0000-0000000000d2'", url), 'moi');
     assert.throws(() => psql("update public.transactions set origin = 'autre'", url), /check/i, 'valeur inconnue refusée');
+    // Ajustements : prix demandé / obtenu et source. Les données existantes ne changent pas.
+    const sig2 = "select md5(string_agg((row_to_json(t)::jsonb - 'source' - 'updated_at')::text, '|' order by id)) from public.transactions t";
+    const before2 = psql(sig2, url);
+    execFileSync('psql', [url, '-v', 'ON_ERROR_STOP=1', '-q', '-f', MIG + '20261227000000_phase3_prix_source.sql'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.equal(psql(sig2, url), before2, 'ajustements : aucune donnée modifiée');
+    assert.equal(psql('select count(*) from public.transactions where source is null', url), '2');
+    // marché : prix demandé seul admis, avec sa source ; ma vente : prix obtenu toujours obligatoire
+    call({ ...tx, origin: 'marche', price: null, asking_price: 225000, source: 'Annonce' });
+    assert.equal(psql("select coalesce(price::text, 'null') || '/' || asking_price || '/' || source from public.transactions where id = '00000000-0000-0000-0000-0000000000d2'", url), 'null/225000/Annonce');
+    call({ ...tx, origin: 'marche' });
+    assert.equal(psql("select source from public.transactions where id = '00000000-0000-0000-0000-0000000000d2'", url), 'Annonce', 'source conservée si non précisée');
+    assert.throws(() => call({ ...tx, origin: 'moi', price: null, asking_price: 225000 }), /prix réellement obtenu/, 'ma vente sans prix obtenu : refusée');
+    assert.throws(() => call({ ...tx, origin: 'marche', price: null, asking_price: null }), /prix réellement obtenu ou, à défaut, le prix demandé/, 'marché sans aucun prix : refusé');
+    assert.throws(() => psql("update public.transactions set price = null, asking_price = 100000, origin = 'moi' where id = '00000000-0000-0000-0000-0000000000d1'", url), /check/i, 'contrainte : ma vente garde un prix obtenu');
   } finally { psql(`drop database if exists ${T}`); }
 });
 
@@ -193,19 +208,19 @@ await step('Carte et liste : mes ventes en couleur, références du marché en g
   await ctx.close();
 });
 
-await step('Bascule « Tout · Mes ventes · Marché » : nombres exacts, carte et liste filtrées', async () => {
+await step('Bascule « Tout · Mes transactions · Marché » : nombres exacts, carte et liste filtrées', async () => {
   const { ctx, page } = await device('desktop');
   await aroundTest(page);
   await page.waitForTimeout(800);
   const s0 = await state(page);
   const seg = await page.textContent('.origin-seg');
-  assert.match(seg, new RegExp(`Tout · ${s0.counts.all}.*Mes ventes · ${s0.counts.moi}.*Marché · ${s0.counts.marche}`));
+  assert.match(seg, new RegExp(`Tout · ${s0.counts.all}.*Mes transactions · ${s0.counts.moi}.*Marché · ${s0.counts.marche}`));
   assert.equal(s0.counts.all, s0.counts.moi + s0.counts.marche);
   assert.ok(s0.counts.moi >= 4 && s0.counts.marche >= 6);
   await page.click('[data-origin-view=moi]'); await page.waitForTimeout(500);
   assert.equal(await page.locator('#results-list .ref-market').count(), 0, 'liste : aucune référence du marché');
   assert.equal(await page.locator('.pin-market').count(), 0, 'carte : aucun repère gris');
-  assert.equal(await page.locator('#market-card').count(), 0, 'prix du marché masqués en « Mes ventes »');
+  assert.equal(await page.locator('#market-card').count(), 0, 'prix du marché masqués en « Mes transactions »');
   await shot(page, '3-mes-ventes');
   await page.click('[data-origin-view=marche]'); await page.waitForTimeout(500);
   assert.equal(await page.locator('#results-list .ref:not(.ref-market)').count(), 0, 'que le marché');
@@ -220,7 +235,8 @@ await step('Prix du marché : 3 chiffres, sur les seules références du marché
   const { ctx, page } = await device('desktop');
   await aroundTest(page);
   await page.click('#kind-seg [data-kind=vente]'); await page.waitForTimeout(600);
-  const { market: M } = await state(page);
+  const { market: blocks } = await state(page);
+  assert.equal(blocks.length, 1, '« Ventes » : un seul bloc, les ventes'); const M = blocks[0]; assert.equal(M.kind, 'vente');
   // ventes du marché dans le rayon : 200 000, 210 000, 400 000, 230 000, 90 000 (+ éventuelles fiches de démo voisines)
   const exp = JSON.parse(await page.evaluate(async () => {
     const { store, computeResults } = await import('/js/store.js');
@@ -235,7 +251,7 @@ await step('Prix du marché : 3 chiffres, sur les seules références du marché
   const per = exp.filter(([, a, t]) => a > 0 && !['terrain', 'garage'].includes(t)).map(([p, a]) => p / a).sort((a, b) => a - b);
   assert.equal(M.nm2, per.length, 'm² : seulement avec surface, jamais un terrain');
   const card = await page.textContent('#market-card');
-  assert.match(card, /Références\s*\d+/); assert.match(card, /Prix médian/); assert.match(card, /Médian au m²/); assert.match(card, /hors mes ventes/);
+  assert.match(card, /Références\s*\d+/); assert.match(card, /Prix médian/); assert.match(card, /Médian au m²/); assert.match(card, /hors mes transactions/);
   assert.equal(await page.locator('#market-card .kpi').count(), 3, 'trois chiffres, rien de plus');
   await shot(page, '4-prix-marche');
   // Locations : loyer médian
@@ -269,8 +285,8 @@ await step('Biens similaires : même type, ±1 chambre, surface ±25 %, ventes s
   assert.equal(await page.getAttribute('#kind-seg [data-kind=vente]', 'aria-checked'), 'true');
   assert.match(await page.textContent('#sim-banner'), /Maison · 3 ch\. · 130 m²/);
   assert.match(await page.textContent('#market-card'), /biens similaires/);
-  const { market: M } = await state(page);
-  assert.ok(M.n >= 2);
+  const { market: [M] } = await state(page);
+  assert.ok(M.n >= 2 && M.kind === 'vente');
   await shot(page, '6-similaires-resultat');
   // Mes ventes similaires d'abord
   await page.click('[data-origin-view=moi]'); await page.waitForTimeout(400);
@@ -327,6 +343,7 @@ await step('Sauvegarde automatique (outil de la phase 2) : la nouvelle colonne e
   assert.match(src, /\$\{t\}\?select=\*/, 'export de toutes les colonnes');
   // le rôle lecture seule de la sauvegarde voit la colonne
   assert.equal(psql("select has_column_privilege('mpm_backup', 'public.transactions', 'origin', 'select')"), 't');
+  assert.equal(psql("select has_column_privilege('mpm_backup', 'public.transactions', 'source', 'select')"), 't');
   // l'écriture reste refusée à ce rôle
   assert.equal(psql("select has_table_privilege('mpm_backup', 'public.transactions', 'update')"), 'f');
 });
@@ -376,17 +393,145 @@ await step('Smartphone : bascule, prix du marché et biens similaires utilisable
   await ctx.close();
 });
 
+await step('Vue à l’ouverture : « Mes transactions » par défaut, réglable (Tout, Mes transactions, Marché)', async () => {
+  const { ctx, page } = await device('desktop');
+  assert.equal(await page.getAttribute('[data-origin-view=moi]', 'aria-checked'), 'true', 'par défaut : Mes transactions');
+  assert.equal(await page.locator('#results-list .ref-market').count(), 0, 'aucune référence du marché affichée');
+  await page.click('#settings-btn'); await page.waitForSelector('.default-view');
+  assert.equal(await page.getAttribute('[data-default-view=moi]', 'aria-checked'), 'true');
+  await page.click('[data-default-view=all]');
+  await page.locator('.default-view').scrollIntoViewIfNeeded(); await shot(page, '10-reglage-vue');
+  // nouvel onglet (nouvelle ouverture) : la vue choisie s'applique
+  const p2 = await ctx.newPage(); await p2.goto(BASE); await p2.waitForSelector('.origin-seg');
+  assert.equal(await p2.getAttribute('[data-origin-view=all]', 'aria-checked'), 'true', 'ouverture en « Tout »');
+  await p2.evaluate(async () => (await import('/js/store.js')).setDefaultOrigin('marche'));
+  const p3 = await ctx.newPage(); await p3.goto(BASE); await p3.waitForSelector('.origin-seg');
+  assert.equal(await p3.getAttribute('[data-origin-view=marche]', 'aria-checked'), 'true', 'ouverture en « Marché »');
+  assert.equal(await p3.locator('#results-list .ref:not(.ref-market)').count(), 0);
+  await p3.evaluate(async () => (await import('/js/store.js')).setDefaultOrigin('moi'));
+  const p4 = await ctx.newPage(); await p4.goto(BASE); await p4.waitForSelector('.origin-seg');
+  assert.equal(await p4.getAttribute('[data-origin-view=moi]', 'aria-checked'), 'true');
+  await ctx.close();
+});
+
+await step('Référence du marché : prix demandé et prix obtenu distingués, source ; un prix d’annonce n’entre jamais dans les prix du marché', async () => {
+  const { ctx, page } = await device('desktop');
+  await aroundTest(page);
+  await page.waitForTimeout(600);
+  const before = (await state(page)).market;
+  const bv = before.find((b) => b.kind === 'vente'), bl = before.find((b) => b.kind === 'location');
+  // encodage rapide d'une annonce : prix demandé seul, source
+  await page.click('#add-btn');
+  await page.click('[data-origin=marche]');
+  assert.ok(await page.isVisible('[data-path="tx.asking_price"]'), 'prix demandé dans l’essentiel');
+  assert.match(await page.textContent('[data-field="tx.price"] .field-label'), /réellement obtenu, si connu/);
+  await page.fill('#addr-search', 'Rue Pirotia 75 Gilly');
+  await page.waitForSelector('#addr-sugg .sugg', { timeout: 15000 });
+  await page.click('#addr-sugg .sugg');
+  await page.waitForSelector('#geo-status.ok', { timeout: 15000 });
+  await page.click('[data-ptype=maison]');
+  await page.fill('[data-path="tx.tx_date"]', '02062025');
+  await page.fill('[data-path="unit.living_area"]', '128');
+  await page.fill('[data-path="tx.source"]', 'Annonce en ligne (test)');
+  // aucun montant : refusé avec un message clair
+  await page.click('#save-btn');
+  await page.waitForSelector('[data-error="tx.price"]:not([hidden])');
+  assert.match(await page.textContent('[data-error="tx.price"]'), /prix réellement obtenu ou, à défaut, le prix demandé/);
+  await page.fill('[data-path="tx.asking_price"]', '239000');
+  await shot(page, '11-encodage-annonce');
+  await page.click('#save-btn');
+  await page.waitForSelector('.toast.ok', { timeout: 20000 });
+  await page.waitForSelector('#sheet:not([hidden]) .detail-price');
+  const sub = await page.textContent('#sheet .detail-sub');
+  assert.match(sub, /Prix demandé \(annonce\)/); assert.match(sub, /Prix réellement obtenu : inconnu/); assert.match(sub, /Source : Annonce en ligne \(test\)/);
+  assert.match(await page.textContent('#sheet .detail-price'), /239\s?000/);
+  await shot(page, '12-fiche-annonce');
+  const id = psql("select t.id from transactions t join units u on u.id = t.unit_id join addresses a on a.id = u.address_id where a.street = 'Rue Pirotia' and a.number = '75' order by t.created_at desc limit 1");
+  assert.equal(psql(`select coalesce(price::text, 'inconnu') || '/' || asking_price || '/' || source || '/' || origin from transactions where id = '${id}'`), 'inconnu/239000/Annonce en ligne (test)/marche');
+  psql(`update transactions set notes = '${NOTE}', is_demo = true where id = '${id}'`);
+  // une location du marché connue par son annonce, sur la rue de test
+  await page.evaluate(async ([STREET, NOTE, P]) => {
+    const { api, uuid } = await import('/js/api.js');
+    await api('/save', { method: 'POST', body: { address: { id: uuid(), street: STREET, number: '23', postal_code: '6060', localite: 'Gilly', commune: 'Charleroi', commune_ins: '52011', lat: P.lat + 0.0005, lng: P.lng, position_source: 'manuel', is_demo: true },
+      unit: { id: uuid(), label: null, property_type: 'appartement', is_demo: true },
+      transaction: { id: uuid(), kind: 'location', tx_date: '2025-07-01', asking_rent: 5000, property_type: 'appartement', living_area: 70, origin: 'marche', source: 'Annonce', is_demo: true, notes: NOTE } } });
+  }, [STREET, NOTE, BASE_PT]);
+  await page.reload(); await page.waitForSelector('.origin-seg');
+  await aroundTest(page);
+  await page.waitForTimeout(800);
+  // liste : le prix d'annonce est marqué « demandé · obtenu inconnu »
+  const card = page.locator(`#results-list .ref:has-text("${STREET} 23,")`);
+  assert.match(await card.textContent(), /demandé · obtenu inconnu/);
+  // statistiques : les annonces sont comptées comme références mais jamais dans les médianes
+  const after = (await state(page)).market;
+  const av = after.find((b) => b.kind === 'vente'), al = after.find((b) => b.kind === 'location');
+  assert.equal(al.n, bl.n + 1, 'location annoncée : une référence de plus');
+  assert.equal(al.nObt, bl.nObt, '… mais pas dans le loyer médian');
+  assert.equal(al.med, bl.med, 'loyer médian inchangé (l’annonce à 5 000 € n’y entre pas)');
+  assert.equal(al.askOnly, bl.askOnly + 1);
+  assert.match(await page.textContent('#market-card [data-kind=location]'), /1 annonce sans loyer obtenu : non comptée/);
+  if (av.n > bv.n) assert.equal(av.med, bv.med, 'prix médian inchangé');
+  // ma vente : le prix obtenu reste obligatoire
+  await page.click('#add-btn');
+  assert.equal(await page.locator('[data-path="tx.source"]').count(), 0, 'pas de source pour ma vente');
+  assert.match(await page.textContent('[data-field="tx.price"] .field-label'), /^Prix réellement obtenu$/);
+  await ctx.close();
+  const tid = psql(`select t.id from transactions t join units u on u.id = t.unit_id join addresses a on a.id = u.address_id where a.street = '${STREET}' and a.number = '23'`);
+  const { ctx: c2, page: p2 } = await device('desktop');
+  await api(p2, `/transactions/${tid}/delete`, { method: 'POST' });
+  await c2.close();
+  psql(`delete from addresses where street = '${STREET}' and number = '23'`);
+});
+
+await step('Prix du marché : nombre de références utilisées sous chaque chiffre, ventes et locations strictement séparées', async () => {
+  const { ctx, page } = await device('desktop');
+  await aroundTest(page);
+  await page.waitForTimeout(700);
+  const blocks = (await state(page)).market;
+  assert.deepEqual(blocks.map((b) => b.kind), ['vente', 'location'], '« Tout » : un bloc ventes, un bloc locations');
+  const exp = JSON.parse(await page.evaluate(async () => {
+    const { store, computeResults } = await import('/js/store.js');
+    const r = computeResults({ ...store.state, kind: 'all' }, { origin: 'marche' });
+    const by = (k) => r.map((x) => x.txs.filter((t) => t.kind === k)[0]).filter(Boolean);
+    return JSON.stringify({ v: by('vente').map((t) => [t.price, t.living_area, t.property_type]), l: by('location').map((t) => [t.rent, t.living_area, t.property_type]) });
+  }));
+  const V = blocks[0], L = blocks[1];
+  assert.equal(V.n, exp.v.length); assert.equal(L.n, exp.l.length);
+  assert.equal(V.nObt, exp.v.filter(([p]) => p > 0).length);
+  assert.ok(exp.l.every(([r]) => r < 10000), 'aucun prix de vente dans les locations');
+  assert.ok(L.med < 10000 && V.med > 10000, 'loyers et prix jamais mélangés');
+  const html = await page.textContent('#market-card');
+  assert.match(html, new RegExp(`Prix médian\\s*[\\d\\s  ]+€\\s*sur ${V.nObt} ventes?`));
+  assert.match(html, new RegExp(`Médian au m²\\s*[\\d\\s  ]+€/m²\\s*sur ${V.nm2} ventes? avec surface`));
+  assert.match(html, new RegExp(`Loyer médian HC\\s*[\\d\\s  ]+€\\s*sur ${L.nObt} locations?`));
+  assert.match(html, /Seuls les prix réellement obtenus sont comptés/);
+  assert.equal(await page.locator('#market-card .market-block').count(), 2);
+  await shot(page, '13-prix-marche-tout');
+  // « Ventes » : seulement le bloc ventes ; « Locations » : seulement le bloc locations
+  await page.click('#kind-seg [data-kind=vente]'); await page.waitForTimeout(400);
+  assert.deepEqual(await page.locator('#market-card .market-block').evaluateAll((e) => e.map((x) => x.dataset.kind)), ['vente']);
+  await page.click('#kind-seg [data-kind=location]'); await page.waitForTimeout(400);
+  assert.deepEqual(await page.locator('#market-card .market-block').evaluateAll((e) => e.map((x) => x.dataset.kind)), ['location']);
+  await ctx.close();
+});
+
 await step('Sans aucune référence du marché, l’écran reste exactement celui d’aujourd’hui', async () => {
   const { ctx, page } = await device('desktop');
   const ids = psql("select string_agg(id::text, ',') from transactions where origin = 'marche'");
-  psql("update transactions set origin = 'moi' where origin = 'marche'");
+  // une annonce du marché sans prix obtenu ne peut pas devenir « ma vente » telle quelle : prix provisoire le temps du test
+  const askV = psql("select string_agg(id::text, ',') from transactions where origin = 'marche' and kind = 'vente' and price is null");
+  const askL = psql("select string_agg(id::text, ',') from transactions where origin = 'marche' and kind = 'location' and rent is null");
+  psql("update transactions set origin = 'moi', price = case when kind = 'vente' then coalesce(price, asking_price) end, rent = case when kind = 'location' then coalesce(rent, asking_rent) end where origin = 'marche'");
   try {
     await page.reload(); await page.waitForSelector('#results-list .ref', { state: 'attached' });
     assert.equal(await page.locator('.origin-seg').count(), 0, 'pas de bascule');
     assert.equal(await page.locator('#market-card').count(), 0, 'pas de prix du marché');
     assert.equal(await page.locator('.pin-market').count(), 0);
   } finally {
-    if (ids) psql(`update transactions set origin = 'marche' where id in ('${ids.split(',').join("','")}')`);
+    const inList = (x) => `('${x.split(',').join("','")}')`;
+    if (ids) psql(`update transactions set origin = 'marche' where id in ${inList(ids)}`);
+    if (askV) psql(`update transactions set price = null where id in ${inList(askV)}`);
+    if (askL) psql(`update transactions set rent = null where id in ${inList(askL)}`);
   }
   await ctx.close();
 });

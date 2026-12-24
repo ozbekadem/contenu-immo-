@@ -1,7 +1,7 @@
-// Réglages : fond de carte, sauvegarde téléchargeable, archives, données de démonstration, déconnexion.
+// Réglages : vue à l'ouverture, fond de carte, sauvegarde téléchargeable, archives, données de démonstration, déconnexion.
 import { api, sb, NetworkError } from './api.js';
 import { createBackup, restoreBackup, download } from './backup.js';
-import { store } from './store.js';
+import { store, defaultOrigin, setDefaultOrigin } from './store.js';
 import { euro, date, esc } from './format.js';
 import { $, toast, icons } from './ui.js';
 import { setBasemap, getBasemap } from './map.js';
@@ -37,6 +37,12 @@ export async function openSettings() {
       <input type="file" id="restore-input" accept=".zip,application/zip" hidden>
       <p class="field-hint" id="backup-status" role="status" style="margin:0">La restauration remet les fiches et photos du fichier dans leur état sauvegardé. Les fiches encodées depuis sont conservées. Aucun doublon n’est créé.</p>
     </section>
+    <section class="card default-view"><h3>Vue à l’ouverture</h3>
+      <div class="seg" role="radiogroup" aria-label="Vue à l’ouverture">
+        ${[['all', 'Tout'], ['moi', 'Mes transactions'], ['marche', 'Marché']].map(([k, l]) => `<button type="button" role="radio" data-default-view="${k}" aria-checked="${defaultOrigin() === k}">${l}</button>`).join('')}
+      </div>
+      <span class="field-hint">Ce qui s’affiche quand j’ouvre MyPinMap, si des références du marché existent. On peut toujours basculer au-dessus de la liste.</span>
+    </section>
     <section class="card"><h3>Fond de carte</h3>
       <div class="seg" role="radiogroup" aria-label="Fond de carte">
         <button type="button" role="radio" data-base="osm" aria-checked="${getBasemap() === 'osm'}">OpenStreetMap</button>
@@ -45,7 +51,7 @@ export async function openSettings() {
       <span class="field-hint">OpenStreetMap est plus rapide ; le plan du Service public de Wallonie montre le bâti officiel.</span>
     </section>
     <section class="card"><h3>Archives (${archives.length})</h3>
-      ${archives.length ? archives.map((a) => `<div class="arch"><span><b>${a.kind === 'vente' ? euro(a.price) : `${euro(a.rent)}/mois HC`}</b> · ${a.kind === 'vente' ? 'vendu' : 'loué'} le ${date(a.tx_date)}<br>
+      ${archives.length ? archives.map((a) => `<div class="arch"><span><b>${a.kind === 'vente' ? euro(a.price ?? a.asking_price) : `${euro(a.rent ?? a.asking_rent)}/mois HC`}${(a.kind === 'vente' ? a.price : a.rent) == null ? ' demandé' : ''}</b> · ${a.kind === 'vente' ? 'vendu' : 'loué'} le ${date(a.tx_date)}<br>
         <small>${esc(a.street)} ${esc(a.number || '')}${a.label ? ` · ${esc(a.label)}` : ''}, ${esc(a.postal_code)} ${esc(a.localite)}</small></span>
         <span class="arch-actions"><button type="button" class="btn btn-secondary" data-restore="${a.id}">Restaurer</button>
         <button type="button" class="btn btn-ghost btn-danger-text" data-delete="${a.id}">Supprimer définitivement</button></span></div>`).join('') : '<p class="field-hint" style="margin:0">Aucune référence archivée.</p>'}
@@ -81,6 +87,12 @@ export async function openSettings() {
     if (b.dataset.act === 'close') close();
     else if (b.dataset.act === 'install') { if (await promptInstall()) toast('MyPinMap est installé', { type: 'ok' }); $('#install-zone').innerHTML = installHtml(); }
     else if (b.dataset.base) { setBasemap(b.dataset.base); openSettings(); }
+    else if (b.dataset.defaultView) {
+      setDefaultOrigin(b.dataset.defaultView);
+      store.set({ origin: b.dataset.defaultView }); // appliquée tout de suite
+      el.querySelectorAll('[data-default-view]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+      toast('Vue à l’ouverture enregistrée', { type: 'ok' });
+    }
     else if (b.dataset.restore) {
       if (!await guard(() => api(`/transactions/${b.dataset.restore}/restore`, { method: 'POST' }))) return;
       toast('Référence restaurée', { type: 'ok' });

@@ -2,7 +2,7 @@
 import { api, hydratePhotos } from './api.js';
 import { store, toComplete } from './store.js';
 import { analyse, pct, pctLabel, txDate, txDateLong } from './commercial.js';
-import { euro, date, distance, m2, esc, number } from './format.js';
+import { euro, date, distance, m2, esc, number, askOnly, askedOf } from './format.js';
 import { $, badge, icons } from './ui.js';
 import { unitTitle, refCard } from './results.js';
 import { openLightbox, lightboxOpen } from './lightbox.js';
@@ -82,7 +82,7 @@ function evolutionHtml(u, tx) {
   const money = (t) => (t.kind === 'vente' ? t.price : t.rent);
   if (from.kind === to.kind) {
     row(from.kind === 'vente' ? 'Prix obtenu' : 'Loyer HC', from.kind === 'vente' ? euro(from.price) : `${euro(from.rent)}/mois`, to.kind === 'vente' ? euro(to.price) : `${euro(to.rent)}/mois`, pctLabel(pct(money(from), money(to))));
-    if (from.kind === 'vente' && from.living_area && to.living_area) {
+    if (from.kind === 'vente' && from.price && to.price && from.living_area && to.living_area) {
       const a = from.price / from.living_area, b = to.price / to.living_area;
       row('Prix au m²', `${euro(a)}/m²`, `${euro(b)}/m²`, pctLabel(pct(a, b)));
     }
@@ -104,19 +104,25 @@ function evolutionHtml(u, tx) {
     <p class="field-hint">Une information inconnue reste « Inconnu » : elle n’est ni inventée, ni comptée comme 0.</p>`;
 }
 
-function priceBlock(tx) {
+function priceBlock(tx, src = null) {
+  const source = tx.origin === 'marche' ? `<span>Source : <b>${src ? esc(src) : 'non indiquée'}</b></span>` : '';
+  if (askOnly(tx)) { // référence du marché connue par son annonce : le prix obtenu reste inconnu, rien n'est déduit
+    const v = tx.kind === 'vente';
+    return `<div class="detail-price price-asked">${euro(askedOf(tx))}${v ? '' : ' <small>/mois HC</small>'}</div><div class="detail-sub">
+      <span>${v ? 'Prix demandé (annonce)' : 'Loyer demandé (annonce), hors charges'}</span><span>${v ? 'Prix' : 'Loyer'} réellement obtenu : <b>inconnu</b></span>${source}</div>`;
+  }
   if (tx.kind === 'vente') {
     let sub = '<span>Prix réellement obtenu</span>';
     if (tx.asking_price) {
       const diff = ((tx.price - tx.asking_price) / tx.asking_price) * 100;
       sub += `<span>${tx.price_changes?.length ? 'Prix initial demandé' : 'Prix demandé'} : <b>${euro(tx.asking_price)}</b> (${diff > 0 ? '+' : ''}${number(Math.round(diff * 10) / 10)} %)</span>`;
     }
-    return `<div class="detail-price">${euro(tx.price)}</div><div class="detail-sub">${sub}</div>`;
+    return `<div class="detail-price">${euro(tx.price)}</div><div class="detail-sub">${sub}${source}</div>`;
   }
   let sub = '<span>Loyer mensuel hors charges</span>';
   sub += `<span>Charges : <b>${tx.charges != null ? `${euro(tx.charges)}/mois` : 'inconnues'}</b></span>`;
   if (tx.asking_rent) sub += `<span>${tx.price_changes?.length ? 'Loyer initial demandé' : 'Loyer demandé'} : <b>${euro(tx.asking_rent)}</b></span>`;
-  return `<div class="detail-price">${euro(tx.rent)} <small>/mois HC</small></div><div class="detail-sub">${sub}</div>`;
+  return `<div class="detail-price">${euro(tx.rent)} <small>/mois HC</small></div><div class="detail-sub">${sub}${source}</div>`;
 }
 
 export function initSheet(handlers) {
@@ -207,7 +213,7 @@ export async function renderDetail(sel) {
     <div class="detail-head">
       <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u, tx))}</span>${tx.origin === 'marche' ? '<span class="tag-market" title="Vente ou location que je n’ai pas réalisée moi-même">Référence du marché</span>' : ''}${tx.features_review ? '<span class="tag-todo" title="Type de bien repris automatiquement : à vérifier">Type à vérifier</span>' : ''}
         ${u.is_demo ? '<span class="tag-demo">Démo – données fictives</span>' : ''}</div>
-      ${priceBlock(tx)}
+      ${priceBlock(tx, tx.source)}
       <div class="detail-sub"><span>${tx.tx_date_precision === 'annee' ? `${verb} en <b>${txDate(tx)}</b> <small>(date exacte inconnue)</small>` : `${verb} le <b>${date(tx.tx_date)}</b>${tx.kind === 'vente' && tx.tx_date_event === 'acte' ? ' <small>(date de l’acte, compromis inconnu)</small>' : ''}`}</span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
       <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
     </div>
@@ -266,7 +272,7 @@ export async function renderDetail(sel) {
   $('#detail-extra').innerHTML = `
     <h3 class="section-title">Historique de ce lot (${full.transactions.length})</h3>
     <div class="history">${full.transactions.map((t) => `<button type="button" class="hist${t.id === tx.id ? ' current' : ''}" data-tx="${t.id}">
-      ${badge(t.kind)}<span><b>${t.kind === 'vente' ? euro(t.price) : `${euro(t.rent)}/mois HC`}</b><br><small>${txDateLong(t, t.kind === 'vente' ? 'Vendu' : 'Loué')}${t.origin === 'marche' ? ' · marché' : ''}${t.property_type !== u.property_type ? ` · ${esc(store.config.propertyTypes[t.property_type] || '')}` : ''}</small></span>
+      ${badge(t.kind)}<span><b>${askOnly(t) ? `${euro(askedOf(t))}${t.kind === 'vente' ? '' : '/mois HC'} demandé` : t.kind === 'vente' ? euro(t.price) : `${euro(t.rent)}/mois HC`}</b><br><small>${txDateLong(t, t.kind === 'vente' ? 'Vendu' : 'Loué')}${t.origin === 'marche' ? ' · marché' : ''}${t.property_type !== u.property_type ? ` · ${esc(store.config.propertyTypes[t.property_type] || '')}` : ''}</small></span>
       <small>${t.id === tx.id ? 'Affichée' : 'Voir'}</small></button>`).join('')}</div>
     ${ftx?.notes ? `<h3 class="section-title">Notes personnelles</h3>
       <button type="button" class="btn btn-secondary" data-act="notes" aria-expanded="false">${icons.eye}Afficher mes notes</button>

@@ -7,14 +7,22 @@ export const number = (n) => (n == null ? '—' : nf.format(n));
 export const m2 = (n) => (n == null ? null : `${nf.format(n)} m²`);
 export const rentLabel = (n) => `${euro(n)}/mois HC`;
 
+// Montant réellement obtenu (prix ou loyer HC) et montant demandé. Une référence du marché peut n'avoir que le
+// montant demandé (annonce) : il est alors toujours affiché comme « demandé », jamais comme un prix obtenu.
+export const obtainedOf = (t) => (t.kind === 'vente' ? t.price : t.rent) ?? null;
+export const askedOf = (t) => (t.kind === 'vente' ? t.asking_price : t.asking_rent) ?? null;
+export const askOnly = (t) => obtainedOf(t) == null && askedOf(t) != null;
+
 export function shortPrice(t) {
+  const ask = askOnly(t);
+  const pre = ask ? 'dem. ' : '';
   if (t.kind === 'vente') {
-    const v = t.price;
-    if (v >= 1e6) return `${nf.format(Math.round(v / 1e4) / 100)} M€`;
-    if (v >= 1e4) return `${Math.round(v / 1000)} k€`;
-    return eur.format(v);
+    const v = ask ? t.asking_price : t.price;
+    if (v >= 1e6) return `${pre}${nf.format(Math.round(v / 1e4) / 100)} M€`;
+    if (v >= 1e4) return `${pre}${Math.round(v / 1000)} k€`;
+    return pre + eur.format(v);
   }
-  return `${eur.format(t.rent)}/m`;
+  return `${pre}${eur.format(ask ? t.asking_rent : t.rent)}/m`;
 }
 
 export function date(iso) {

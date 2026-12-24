@@ -1,5 +1,5 @@
 // Phase 3 : mes ventes d'abord, le marché en repère.
-// En tête de liste : bascule « Tout · Mes ventes · Marché », prix du marché en 3 chiffres (hors mes ventes)
+// En tête de liste : bascule « Tout · Mes transactions · Marché », prix du marché (hors mes transactions)
 // et « Biens similaires au bien du client » (même type, ±1 chambre, surface ±25 %, ventes uniquement).
 import { store, originCounts, marketStats, similarRange, originOf, computeResults } from './store.js';
 import { euro, esc } from './format.js';
@@ -10,10 +10,7 @@ const nf1 = new Intl.NumberFormat('fr-BE', { minimumFractionDigits: 1, maximumFr
 const NO_BEDS = ['terrain', 'garage', 'commerce', 'entrepot', 'studio'];
 
 // Y a-t-il au moins une référence du marché ? Sinon rien ne change par rapport à aujourd'hui.
-export function hasMarket() {
-  for (const a of store.addresses) for (const u of a.units) for (const t of u.transactions) if (originOf(t) === 'marche') return true;
-  return false;
-}
+export const hasMarket = () => store.hasMarket();
 
 export function similarLabel(s) {
   const r = similarRange(s);
@@ -39,22 +36,35 @@ export function toolsHtml(shown = null) {
     const c = originCounts(st, base);
     const b = (k, label, dot) => `<button type="button" role="radio" data-origin-view="${k}" aria-checked="${st.origin === k}">${dot}${label} · ${c[k]}</button>`;
     parts.push(`<div class="seg origin-seg" role="radiogroup" aria-label="Afficher">
-      ${b('all', 'Tout', '')}${b('moi', 'Mes ventes', '<i class="dot dot-mine"></i>')}${b('marche', 'Marché', '<i class="dot dot-market"></i>')}</div>`);
+      ${b('all', 'Tout', '')}${b('moi', 'Mes transactions', '<i class="dot dot-mine"></i>')}${b('marche', 'Marché', '<i class="dot dot-market"></i>')}</div>`);
     if (st.origin !== 'moi') {
-      const M = marketStats(st, base);
-      if (M.n) {
-        const V = M.kind === 'vente';
+      const blocks = marketStats(st, base);
+      if (blocks.length) {
         parts.push(`<div class="market-card" id="market-card" aria-label="Prix du marché">
-          <div class="market-title"><b>Prix du marché</b><small>hors mes ventes · ${st.similar ? 'biens similaires' : 'sélection affichée'}${M.demo ? ' · démo' : ''}</small></div>
-          <div class="market-kpis">
-            <div class="kpi"><span>Références</span><b>${M.n}</b><em>${V ? (M.n > 1 ? 'ventes' : 'vente') : (M.n > 1 ? 'locations' : 'location')}</em></div>
-            <div class="kpi"><span>${V ? 'Prix médian' : 'Loyer médian HC'}</span><b>${euro(Math.round(M.med))}</b><em>&nbsp;</em></div>
-            <div class="kpi"><span>Médian au m²</span><b>${M.m2 == null ? '—' : V ? `${nf.format(Math.round(M.m2))} €/m²` : `${nf1.format(M.m2)} €/m²`}</b><em>${M.m2 == null ? 'surface inconnue' : M.nm2 < M.n ? `sur ${M.nm2} avec surface` : '&nbsp;'}</em></div>
-          </div></div>`);
+          <div class="market-title"><b>Prix du marché</b><small>hors mes transactions · ${st.similar ? 'biens similaires' : 'sélection affichée'}${blocks.some((x) => x.demo) ? ' · démo' : ''}</small></div>
+          ${blocks.map(blockHtml).join('')}
+          <p class="market-note">Seuls les prix réellement obtenus sont comptés, jamais les prix d’annonce.</p></div>`);
       }
     }
   }
   return parts.length ? `<div class="list-tools" id="list-tools">${parts.join('')}</div>` : '';
+}
+
+// Un bloc par genre : ventes ou locations, jamais mélangées. Sous chaque chiffre, le nombre de références
+// réellement utilisées pour le calculer.
+const plur = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+function blockHtml(M) {
+  const V = M.kind === 'vente';
+  const w = (n) => plur(n, V ? 'vente' : 'location', V ? 'ventes' : 'locations');
+  return `<div class="market-block" data-kind="${M.kind}">
+    <div class="market-sub"><i class="dot ${V ? 'dot-vente' : 'dot-location'}"></i>${V ? 'Ventes' : 'Locations'}</div>
+    <div class="market-kpis">
+      <div class="kpi"><span>Références</span><b>${M.n}</b><em>${V ? (M.n > 1 ? 'ventes' : 'vente') : (M.n > 1 ? 'locations' : 'location')}</em></div>
+      <div class="kpi"><span>${V ? 'Prix médian' : 'Loyer médian HC'}</span><b>${M.med == null ? '—' : euro(Math.round(M.med))}</b><em>${M.nObt ? `sur ${w(M.nObt)}` : 'aucun montant obtenu'}</em></div>
+      <div class="kpi"><span>Médian au m²</span><b>${M.m2 == null ? '—' : V ? `${nf.format(Math.round(M.m2))} €/m²` : `${nf1.format(M.m2)} €/m²`}</b><em>${M.nm2 ? `sur ${w(M.nm2)} avec surface` : 'surface inconnue'}</em></div>
+    </div>
+    ${M.askOnly ? `<p class="market-excl">${plur(M.askOnly, V ? 'annonce' : 'annonce', 'annonces')} sans ${V ? 'prix' : 'loyer'} obtenu : non ${M.askOnly > 1 ? 'comptées' : 'comptée'}</p>` : ''}
+  </div>`;
 }
 
 // ---------- Panneau « Biens similaires au bien du client » ----------

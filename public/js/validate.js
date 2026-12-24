@@ -88,13 +88,15 @@ export function validateTransaction(t = {}) {
   }
   out.tx_date = d && out.tx_date_precision === 'annee' ? `${d.slice(0, 4)}-01-01` : d;
   if (out.kind === 'vente') {
-    out.price = num(t.price, errors, 'tx.price', { min: 1, max: 100000000, required: true, label: 'le prix réellement obtenu' });
     out.asking_price = num(t.asking_price, errors, 'tx.asking_price', { min: 1, max: 100000000 });
+    const askOnly = t.origin === 'marche' && out.asking_price != null; // marché : prix obtenu inconnu admis
+    out.price = num(t.price, errors, 'tx.price', { min: 1, max: 100000000, required: !askOnly, label: 'le prix réellement obtenu' });
     out.rent = out.charges = out.asking_rent = null;
   } else if (out.kind === 'location') {
-    out.rent = num(t.rent, errors, 'tx.rent', { min: 1, max: 1000000, required: true, label: 'le loyer mensuel hors charges' });
-    out.charges = num(t.charges, errors, 'tx.charges', { max: 100000 });
     out.asking_rent = num(t.asking_rent, errors, 'tx.asking_rent', { min: 1, max: 1000000 });
+    const askOnly = t.origin === 'marche' && out.asking_rent != null;
+    out.rent = num(t.rent, errors, 'tx.rent', { min: 1, max: 1000000, required: !askOnly, label: 'le loyer mensuel hors charges' });
+    out.charges = num(t.charges, errors, 'tx.charges', { max: 100000 });
     out.price = out.asking_price = null;
   }
   // Caractéristiques au moment de la transaction (inconnu = vide, jamais 0)
@@ -124,6 +126,7 @@ export function validateTransaction(t = {}) {
       errors['tx.listed_on'] = `La mise en ${out.kind === 'location' ? 'location' : 'vente'} doit précéder la date de la transaction.`;
     }
   }
+  if (t.source !== undefined) out.source = t.origin === 'marche' ? str(t.source, 120) : null;
   if (t.origin !== undefined) out.origin = t.origin === 'marche' ? 'marche' : 'moi'; // absent : l'origine enregistrée ne change pas
   out.tx_date_event = out.kind === 'vente' && ['compromis', 'acte'].includes(t.tx_date_event) ? t.tx_date_event : null;
   if (out.closing_date && out.tx_date_event === 'acte') errors['tx.closing_date'] = 'La date de la vente est déjà celle de l’acte : laissez ce champ vide.';
