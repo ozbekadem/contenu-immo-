@@ -1,4 +1,5 @@
 // Réglages : vue à l'ouverture, fond de carte, sauvegarde téléchargeable, archives, données de démonstration, déconnexion.
+import { clearOnLogout as clearCompare } from './compare.js';
 import { api, sb, NetworkError } from './api.js';
 import { createBackup, restoreBackup, download } from './backup.js';
 import { store, defaultOrigin, setDefaultOrigin } from './store.js';
@@ -137,6 +138,7 @@ export async function openSettings() {
       toast(`${r.removed} transactions fictives retirées`, { type: 'ok' });
       await handlers.reload(); openSettings();
     } else if (b.dataset.act === 'logout') {
+      clearCompare(); // la sélection à comparer ne survit pas à la déconnexion
       await api('/logout', { method: 'POST' }).catch(() => {});
       location.reload();
     }

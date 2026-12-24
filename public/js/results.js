@@ -1,4 +1,5 @@
 // Liste des résultats, bandeau de contexte (territoire / rayon), filtres et messages « aucun résultat ».
+import { pickHtml } from './compare.js';
 import { store, RADII, PERIODS, BEDROOMS, computeResults, activeFilterCount, toComplete } from './store.js';
 import { txDate, txDateLong } from './commercial.js';
 import { euro, date, distance, m2, esc, plural, shortPrice, askOnly, askedOf } from './format.js';
@@ -55,6 +56,7 @@ export function refCard(r, { selected = false, showDist = true } = {}) {
     <span class="ref-line"><b>${esc(title)}</b>${mkt ? ' <span class="tag-market">Marché</span>' : ''} · ${txDateLong(tx, verb)}</span>
     <span class="ref-line">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)}</span>
     <span class="ref-meta">${features(tx).map(esc).join(' · ')}${r.unit.is_demo ? ' <span class="tag-demo">Démo – données fictives</span>' : ''}${todo} ${more}</span>
+    ${pickHtml(u.id, tx.id)}
   </button>`;
 }
 

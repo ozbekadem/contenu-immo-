@@ -6,6 +6,7 @@ import { euro, date, distance, m2, esc, number, askOnly, askedOf } from './forma
 import { $, badge, icons } from './ui.js';
 import { unitTitle, refCard } from './results.js';
 import { openLightbox, lightboxOpen } from './lightbox.js';
+import { sheetButton, toggle as toggleCompare } from './compare.js';
 
 let ctx = null; // { results, handlers }
 let detailCache = new Map();
@@ -216,6 +217,7 @@ export async function renderDetail(sel) {
       ${priceBlock(tx, tx.source)}
       <div class="detail-sub"><span>${tx.tx_date_precision === 'annee' ? `${verb} en <b>${txDate(tx)}</b> <small>(date exacte inconnue)</small>` : `${verb} le <b>${date(tx.tx_date)}</b>${tx.kind === 'vente' && tx.tx_date_event === 'acte' ? ' <small>(date de l’acte, compromis inconnu)</small>' : ''}`}</span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
       <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
+      ${sheetButton(u.id, tx.id)}
     </div>
     <div id="detail-gallery">${tx.photo_id ? galleryHtml([{ id: tx.photo_id, room: null }], null) : ''}</div>
     ${reviewHtml(tx)}
@@ -253,6 +255,7 @@ export async function renderDetail(sel) {
     else if (b.dataset.act === 'add-unit') ctx.handlers.addUnit(a);
     else if (b.dataset.act === 'archive') ctx.handlers.archive(tx.id);
     else if (b.dataset.act === 'notes') toggleNotes(b);
+    else if (b.dataset.act === 'cmp') toggleCompare(b.dataset.unit, b.dataset.tx);
   };
 
   // Détails complets (historique, notes) : chargés à la demande, silhouette pendant le chargement

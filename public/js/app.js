@@ -9,6 +9,7 @@ import { renderList, renderContext, renderActiveFilters, renderFiltersPanel, ini
 import { initSheet, setResults, renderDetail, renderUnitChooser, hideSheet, invalidateDetail } from './sheet.js';
 import { initEditor, openEditor, editorOpen } from './editor.js';
 import { initSettings, openSettings } from './settings.js';
+import { initCompare, prune as pruneCompare } from './compare.js';
 import { loadBackupStatus, backupAlertText } from './autobackup.js';
 
 let results = [];
@@ -118,6 +119,8 @@ async function startApp() {
   swipePanel();
   initProgressiveList();
   initMarketTools();
+  // Phase 4 : comparaison. Le bandeau prend sa propre place sous la carte : la carte se réajuste.
+  initCompare({ changed: () => setTimeout(() => mapMod.invalidate(), 30) });
   window.addEventListener('resize', () => mapMod.invalidate());
 
   // Restaure exactement l'état précédent (recherche, rayon, filtres, liste, fiche)
@@ -159,6 +162,7 @@ async function reload({ pending = null, silent = false } = {}) {
     throw e;
   }
   setOffline(false);
+  if (store.config) pruneCompare();
   if (store.config && !silent) refresh({ keepScroll: true }); // à l'ouverture, le premier affichage suit juste après
 }
 
