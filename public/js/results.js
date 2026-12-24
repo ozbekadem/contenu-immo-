@@ -1,5 +1,6 @@
 // Liste des résultats, bandeau de contexte (territoire / rayon), filtres et messages « aucun résultat ».
 import { pickHtml } from './compare.js';
+import { isClient, streetLine, clientDistance } from './client.js';
 import { store, RADII, PERIODS, BEDROOMS, computeResults, activeFilterCount, toComplete } from './store.js';
 import { txDate, txDateLong } from './commercial.js';
 import { euro, date, distance, m2, esc, plural, shortPrice, askOnly, askedOf } from './format.js';
@@ -48,13 +49,13 @@ export function refCard(r, { selected = false, showDist = true } = {}) {
   const verb = tx.kind === 'vente' ? 'Vendu' : 'Loué';
   const more = r.txs.length > 1 ? `<span class="tag-more">+${r.txs.length - 1} ${tx.kind === 'location' ? 'location' : 'transaction'}${r.txs.length > 2 ? 's' : ''} antérieure${r.txs.length > 2 ? 's' : ''}</span>` : '';
   const mkt = tx.origin === 'marche';
-  const todo = toComplete(tx).any ? ` <span class="tag-todo">${tx.features_review ? 'À vérifier' : 'À compléter'}</span>` : '';
+  const todo = !isClient() && toComplete(tx).any ? ` <span class="tag-todo">${tx.features_review ? 'À vérifier' : 'À compléter'}</span>` : '';
   return `<button type="button" class="ref${selected ? ' selected' : ''}${mkt ? ' ref-market' : ''}" data-unit="${u.id}" data-address="${a.id}" aria-label="${esc(`${mkt ? 'Référence du marché, ' : ''}${verb}, ${title}, ${shortPrice(tx)}, ${txDate(tx)}`)}">
     <span class="ref-badge">${badge(tx.kind)}</span>
     <span class="ref-top"><span class="ref-price">${priceHtml(tx)}</span></span>
-    ${showDist && r.dist != null ? `<span class="ref-dist">${distance(r.dist)}</span>` : ''}
+    ${showDist && r.dist != null ? `<span class="ref-dist">${isClient() ? clientDistance(r.dist) : distance(r.dist)}</span>` : ''}
     <span class="ref-line"><b>${esc(title)}</b>${mkt ? ' <span class="tag-market">Marché</span>' : ''} · ${txDateLong(tx, verb)}</span>
-    <span class="ref-line">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)}</span>
+    <span class="ref-line">${esc(streetLine(a))}, ${esc(a.postal_code)} ${esc(a.localite)}</span>
     <span class="ref-meta">${features(tx).map(esc).join(' · ')}${r.unit.is_demo ? ' <span class="tag-demo">Démo – données fictives</span>' : ''}${todo} ${more}</span>
     ${pickHtml(u.id, tx.id)}
   </button>`;
@@ -185,7 +186,7 @@ export function renderList(results, handlers) {
   const filtersOn = activeFilterCount(store.state.filters) > 0;
   if (!store.units().length) {
     msg = 'Aucune référence pour l’instant.';
-    actions.push({ label: 'Ajouter un bien', primary: true, fn: handlers.add });
+    if (!isClient()) actions.push({ label: 'Ajouter un bien', primary: true, fn: handlers.add });
   } else if (s?.mode === 'radius') {
     msg = `${noneWord(kind)} à moins de ${radiusLabel(s.radius)}${filtersOn ? ' avec ces filtres' : ''}.`;
     const next = RADII.find((r) => r > s.radius);
@@ -194,7 +195,7 @@ export function renderList(results, handlers) {
       actions.push({ label: `Élargir à ${radiusLabel(next)}${k ? ` (${k})` : ''}`, primary: true, fn: () => handlers.radius(next) });
     } else {
       const nearest = computeResults(store.state, { ignoreSearch: true })[0];
-      if (nearest) actions.push({ label: `Voir la plus proche (à ${distance(nearest.dist)})`, primary: true, fn: () => handlers.showNearest(nearest) });
+      if (nearest) actions.push({ label: `Voir la plus proche (à ${isClient() ? clientDistance(nearest.dist) : distance(nearest.dist)})`, primary: true, fn: () => handlers.showNearest(nearest) });
     }
   } else if (s?.mode === 'territory') {
     msg = `${noneWord(kind)} ${s.level === 'commune' ? `dans la commune de ${s.name}` : `à ${s.name}`}${filtersOn ? ' avec ces filtres' : ''}.`;

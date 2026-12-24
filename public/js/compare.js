@@ -12,6 +12,7 @@ import { hydratePhotos } from './api.js';
 import { analyse, txDate } from './commercial.js';
 import { haversine, distance as fmtDist, esc, number, obtainedOf, askedOf } from './format.js';
 import { $, toast, icons } from './ui.js';
+import { isClient, streetLine, clientDistance, coverOf } from './client.js';
 
 export const MAX = 4;
 const SS = 'mpm_compare_v1';
@@ -78,6 +79,13 @@ export function setReference(txId) {
 }
 
 // Après un rechargement des données : on oublie les biens archivés ou supprimés
+// Changement de mode (professionnel / client) : tout est redessiné
+export function rerender() {
+  if (!tray) return;
+  renderPicks(); renderTray();
+  if (viewOpen()) renderView();
+}
+
 export function prune() {
   if (!tray) return;
   const before = sel.length;
@@ -111,9 +119,9 @@ function renderTray() {
   tray.innerHTML = `<div class="cmp-tray-head"><span class="cmp-tray-title"><span class="d-only">Comparaison · </span>${list.length}/${MAX}<span class="m-only"> biens</span><small>${list.length < 2 ? 'Choisissez au moins 2 biens' : 'Prêt à comparer'}</small></span>
       <button type="button" class="btn btn-ghost cmp-new" data-act="new">Nouvelle comparaison</button>
       <button type="button" class="btn btn-primary cmp-go" data-act="go" ${list.length < 2 ? 'disabled' : ''}>Comparer${list.length >= 2 ? ` ${list.length}` : ''}</button></div>
-    <div class="cmp-chips" role="list">${list.map((x) => `<span class="cmp-chip${x.tx.origin === 'marche' ? ' mk' : ''}" role="listitem">${x.tx.photo_id ? `<img class="skel" data-photo="${x.tx.photo_id}" alt="">` : '<span class="ph" aria-hidden="true"></span>'}
-      <span class="nm">${esc(x.address.street)}${x.address.number ? ' ' + esc(x.address.number) : ''}</span>
-      <button type="button" class="x" data-rm="${x.tx.id}" aria-label="Retirer ${esc(x.address.street)} ${esc(x.address.number || '')} de la comparaison">${icons.x}</button></span>`).join('')}</div>`;
+    <div class="cmp-chips" role="list">${list.map((x) => `<span class="cmp-chip${x.tx.origin === 'marche' ? ' mk' : ''}" role="listitem">${coverOf(x.tx) ? `<img class="skel" data-photo="${coverOf(x.tx)}" alt="">` : '<span class="ph" aria-hidden="true"></span>'}
+      <span class="nm">${esc(streetLine(x.address))}</span>
+      <button type="button" class="x" data-rm="${x.tx.id}" aria-label="Retirer ${esc(streetLine(x.address))} de la comparaison">${icons.x}</button></span>`).join('')}</div>`;
   hydratePhotos(tray);
 }
 
@@ -149,10 +157,10 @@ function renderView() {
 
   row('<span class="sr-only">Bien</span>', (x) => {
     const t = x.tx, mk = t.origin === 'marche', isRef = ref[t.kind] === x;
-    return `<div class="cmp-photo">${t.photo_id ? `<img class="skel" data-photo="${t.photo_id}" alt="Photo principale">` : '<span class="np">Pas de photo</span>'}
+    return `<div class="cmp-photo">${coverOf(t) ? `<img class="skel" data-photo="${coverOf(t)}" alt="Photo principale">` : '<span class="np">Pas de photo</span>'}
       <span class="cmp-origin ${mk ? 'mk' : 'mine'}">${mk ? 'Référence du marché' : t.kind === 'vente' ? 'Ma vente' : 'Ma location'}</span>
       <button type="button" class="cmp-rm" data-rm="${t.id}" aria-label="Retirer ce bien de la comparaison">${icons.x}</button></div>
-    <div class="cmp-head"><b>${esc(x.address.street)}${x.address.number ? ' ' + esc(x.address.number) : ''}${x.unit.label ? ` · ${esc(x.unit.label)}` : ''}</b>
+    <div class="cmp-head"><b>${esc(streetLine(x.address))}${x.unit.label ? ` · ${esc(x.unit.label)}` : ''}</b>
       <small>${esc(x.address.postal_code)} ${esc(x.address.localite)}</small>
       <span class="cmp-kind"><i class="dot ${t.kind}"></i>${t.kind === 'vente' ? 'Vente' : 'Location'}</span>
       ${obtainedOf(t) == null ? '' : isRef ? `<span class="cmp-ref">Référence ${KIND_WORD[t.kind]}</span>`
@@ -176,7 +184,7 @@ function renderView() {
     return `<b>${perLabel(t, p)}</b>${r === x ? '' : rp ? `<br>${delta(rp, p)}` : '<span class="cmp-sub">référence sans surface : pas d’écart</span>'}`;
   });
   row('Distance à vol d’oiseau', (x) => (center
-    ? `<b>${fmtDist(haversine(center, x.address))}</b><span class="cmp-sub">depuis l’adresse recherchée</span>`
+    ? `<b>${(isClient() ? clientDistance : fmtDist)(haversine(center, x.address))}</b><span class="cmp-sub">depuis l’adresse recherchée</span>`
     : '<span class="unk">Pas d’adresse recherchée</span>'));
 
   sec('Le bien à cette date');
@@ -204,7 +212,7 @@ function renderView() {
       <div class="cmp-intro m-only"><span>${mixed ? 'Ventes et locations : écarts séparés.' : 'Écarts par rapport au bien de référence.'}${center ? ' Distances à vol d’oiseau depuis l’adresse recherchée.' : ''}</span><button type="button" class="btn btn-ghost" data-act="new">Nouvelle comparaison</button></div>
       <table class="cmp-table" aria-labelledby="cmp-title">${rows.join('')}</table>
       <p class="cmp-note">« Inconnu » : information non encodée, jamais devinée ni comptée comme 0. Aucune estimation : seuls les montants encodés sont affichés.
-      Un prix demandé n’est jamais comparé à un prix obtenu, ni un prix de vente à un loyer. Vos notes et vos sources ne figurent jamais dans ce tableau.</p></div>`;
+      Un prix demandé n’est jamais comparé à un prix obtenu, ni un prix de vente à un loyer. Vos notes et vos sources ne figurent jamais dans ce tableau.${isClient() ? ' Mode client : adresses sans numéro, distances arrondies.' : ''}</p></div>`;
   hydratePhotos(view);
 }
 

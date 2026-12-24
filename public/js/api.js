@@ -68,6 +68,17 @@ function dbError(e, status) {
   return new ApiError(e.message || `Erreur ${status}`, status || 500);
 }
 
+// Phase 5 : photos masquées en mode client (la photo reste visible en mode professionnel)
+async function clientHiddenPhotos() {
+  const { data } = await run(() => sb.from('photos').select('id').eq('client_hidden', true));
+  return (data || []).map((r) => r.id);
+}
+async function setClientHidden(id, hidden) {
+  if (!isId(id)) throw new ApiError('Identifiant de photo invalide.', 400);
+  await run(() => sb.from('photos').update({ client_hidden: hidden }).eq('id', id));
+  return { ok: true, id, hidden };
+}
+
 async function currentUser() {
   const { data } = await sb.auth.getSession();
   return data.session?.user || null;
@@ -171,7 +182,7 @@ async function getUnit(id) {
   ]);
   const ids = txs.map((t) => t.id);
   const { data: photos } = ids.length
-    ? await run(() => sb.from('photos').select('id,transaction_id,position,room,mime').in('transaction_id', ids).order('position'))
+    ? await run(() => sb.from('photos').select('id,transaction_id,position,room,mime,client_hidden').in('transaction_id', ids).order('position'))
     : { data: [] };
   for (const t of txs) {
     t.photos = photos.filter((p) => p.transaction_id === t.id);
@@ -368,7 +379,10 @@ export async function api(path, { method = 'GET', body, raw } = {}) {
       if (seg[2] === 'delete') return { ok: true, deleted: await deleteTransactions([seg[1]]) };
       break;
     case 'GET /archives': return listArchived();
-    case 'POST /photos': return uploadPhoto(seg[1], raw);
+    case 'POST /photos':
+      if (seg[1] === 'client-hidden') return setClientHidden(body?.id, Boolean(body?.hidden));
+      return uploadPhoto(seg[1], raw);
+    case 'GET /photos': if (seg[1] === 'client-hidden') return clientHiddenPhotos(); break;
     case 'GET /geo/search': {
       const s = q.get('q')?.trim() || '';
       if (s.length < 3) return [];

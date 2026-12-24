@@ -747,3 +747,35 @@ html.lb-open, html.lb-open body { overflow: hidden; }
   .cmp-intro .btn { flex: none; min-height: 36px; font-size: 13px; padding: 0 10px; border: 1.5px solid var(--line-strong); }
 }
 @media print { .cmp-tray { display: none; } }
+
+/* ==========================================================================
+   Phase 5 : mode présentation client
+   ========================================================================== */
+.client-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1.5px solid var(--line-strong); background: var(--card); color: var(--ink); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.client-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; flex: none; }
+.client-btn:hover { border-color: var(--ink); }
+.client-btn small { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--ink); color: #fff; }
+.client-btn[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+/* Lecture seule : rien pour ajouter, modifier ni régler */
+body.client-mode #add-btn, body.client-mode #fab-add, body.client-mode #settings-btn,
+body.client-mode .detail-actions, body.client-mode [data-act=edit], body.client-mode [data-act=archive] { display: none !important; }
+/* Confirmation de sortie */
+.client-exit-veil { position: fixed; inset: 0; z-index: 3000; background: rgba(20,50,58,.45); display: grid; place-items: center; padding: 16px; }
+.client-exit { background: var(--card); border-radius: 18px; box-shadow: var(--shadow); padding: 20px; max-width: 440px; width: 100%; }
+.client-exit h2 { margin: 0 0 8px; font-size: 19px; color: var(--ink); }
+.client-exit p { margin: 0 0 16px; color: var(--muted); font-size: 14.5px; line-height: 1.45; }
+.client-exit-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+/* Photos masquées en mode client (repère visible seulement en mode professionnel) */
+.gal-hidden { position: absolute; top: 8px; left: 8px; z-index: 1; font: 700 11.5px var(--font); padding: 3px 8px; border-radius: 999px; background: var(--ink); color: #fff; }
+.gal-thumb { position: relative; }
+.gal-thumb .gal-hidden { top: 4px; left: 4px; font-size: 10px; padding: 2px 6px; }
+.lb-client { border: 1.5px solid rgba(255,255,255,.5); background: transparent; color: #fff; border-radius: 999px; padding: 6px 12px; font: 700 13px var(--font); cursor: pointer; white-space: nowrap; }
+.lb-client[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+@media (max-width: 899px) {
+  .client-btn { padding: 0 10px; min-height: 40px; font-size: 13px; }
+  .client-btn span { display: none; }
+  .client-btn[aria-pressed=false] span { display: inline; }
+  .lb-top { flex-wrap: wrap; }
+  .lb-client { font-size: 12px; }
+}
+@media (max-width: 380px) { .client-btn[aria-pressed=false] span { display: none; } }

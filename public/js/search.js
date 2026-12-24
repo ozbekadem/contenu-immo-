@@ -1,5 +1,6 @@
 // Barre de recherche : communes et localités (référentiel local, instantané),
 // adresses officielles ICAR (serveur) et mes propres références.
+import { isClient } from './client.js';
 import { api } from './api.js';
 import { store } from './store.js';
 import { norm, esc, haversine } from './format.js';
@@ -82,7 +83,7 @@ function render(qRaw, remote, loadingRemote) {
       add({ type: 'localite', l }, icons.localite, `${l.l} (${l.cp})`, `Localité de la commune de ${l.c}`, 'Localité', 'localite');
     }
   }
-  if (mine.length) {
+  if (mine.length && !isClient()) { // mode client : jamais les adresses exactes de mes références
     html += '<div class="sugg-group">Mes biens</div>';
     for (const a of mine) {
       const n = a.units.filter((u) => u.transactions.length).length;

@@ -1,5 +1,6 @@
 // Formulaire d'encodage : adresse → lot/unité → caractéristiques → transaction → photo et notes.
 // Les identifiants sont créés sur l'appareil : « Réessayer » après une coupure ne crée jamais de doublon.
+import { isClient } from './client.js';
 import { api, uuid, NetworkError, ApiError, photoUrl } from './api.js';
 import { store } from './store.js';
 import { euro, date as fmtDate, parseDate, esc, norm } from './format.js';
@@ -48,6 +49,7 @@ function prefillFrom(u) {
 
 // ---------- Ouverture ----------
 export async function openEditor(mode, opts = {}) {
+  if (isClient()) return; // mode client : aucune modification
   let draft = null;
   try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch { /* ignore */ }
   if (draft && mode === 'new' && !opts.ignoreDraft) {

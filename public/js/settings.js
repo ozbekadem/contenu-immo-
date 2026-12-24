@@ -1,4 +1,5 @@
 // Réglages : vue à l'ouverture, fond de carte, sauvegarde téléchargeable, archives, données de démonstration, déconnexion.
+import { isClient } from './client.js';
 import { clearOnLogout as clearCompare } from './compare.js';
 import { api, sb, NetworkError } from './api.js';
 import { createBackup, restoreBackup, download } from './backup.js';
@@ -13,6 +14,7 @@ let handlers;
 export function initSettings(h) { handlers = h; }
 
 export async function openSettings() {
+  if (isClient()) return; // mode client : réglages inaccessibles
   const el = $('#settings');
   el.hidden = false;
   const s = store.stats || {};

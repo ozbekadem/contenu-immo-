@@ -7,6 +7,8 @@ import { $, badge, icons } from './ui.js';
 import { unitTitle, refCard } from './results.js';
 import { openLightbox, lightboxOpen } from './lightbox.js';
 import { sheetButton, toggle as toggleCompare } from './compare.js';
+import { isClient, streetLine, clientDistance, coverOf, visiblePhotos, markKnown, isPhotoMarked } from './client.js';
+const dist$ = (m) => (isClient() ? clientDistance(m) : distance(m));
 
 let ctx = null; // { results, handlers }
 let detailCache = new Map();
@@ -106,7 +108,7 @@ function evolutionHtml(u, tx) {
 }
 
 function priceBlock(tx, src = null) {
-  const source = tx.origin === 'marche' ? `<span>Source : <b>${src ? esc(src) : 'non indiquée'}</b></span>` : '';
+  const source = tx.origin === 'marche' && !isClient() ? `<span>Source : <b>${src ? esc(src) : 'non indiquée'}</b></span>` : '';
   if (askOnly(tx)) { // référence du marché connue par son annonce : le prix obtenu reste inconnu, rien n'est déduit
     const v = tx.kind === 'vente';
     return `<div class="detail-price price-asked">${euro(askedOf(tx))}${v ? '' : ' <small>/mois HC</small>'}</div><div class="detail-sub">
@@ -180,19 +182,19 @@ export function renderUnitChooser(addressId) {
   $('#sheet-body').innerHTML = `
     <div class="detail-head">
       <div class="detail-kicker"><span class="detail-type">${items.length} logements ou lots à cette adresse</span></div>
-      <div class="detail-address"><b>${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}</b>, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
-      ${items[0]?.dist != null ? `<div class="detail-sub">à ${distance(items[0].dist)} à vol d’oiseau</div>` : ''}
+      <div class="detail-address"><b>${esc(streetLine(a))}</b>, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
+      ${items[0]?.dist != null ? `<div class="detail-sub">à ${dist$(items[0].dist)} à vol d’oiseau</div>` : ''}
     </div>
     <h3 class="section-title">Choisissez l’unité</h3>
     <div class="unit-pick">${items.map((r) => refCard(r, { showDist: false })).join('')}</div>
-    <div class="detail-actions"><button type="button" class="btn btn-secondary" data-act="add-unit">Ajouter un lot à cette adresse</button></div>`;
+    ${isClient() ? '' : '<div class="detail-actions"><button type="button" class="btn btn-secondary" data-act="add-unit">Ajouter un lot à cette adresse</button></div>'}`;
   $('#sheet-body').scrollTop = 0;
   $('#sheet-body').onclick = (e) => {
     const card = e.target.closest('.ref');
     if (card) {
       const r = items.find((x) => x.unit.id === card.dataset.unit);
       ctx.handlers.select({ addressId, unitId: r.unit.id, txId: r.tx.id, fromChooser: true });
-    } else if (e.target.closest('[data-act=add-unit]')) ctx.handlers.addUnit(a);
+    } else if (e.target.closest('[data-act=add-unit]') && !isClient()) ctx.handlers.addUnit(a);
   };
 }
 
@@ -212,15 +214,15 @@ export async function renderDetail(sel) {
   body.innerHTML = `
     ${sel.fromChooser ? `<button type="button" class="back-link" data-act="chooser">${icons.back}Retour aux ${siblings.length + 1} lots</button>` : ''}
     <div class="detail-head">
-      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u, tx))}</span>${tx.origin === 'marche' ? '<span class="tag-market" title="Vente ou location que je n’ai pas réalisée moi-même">Référence du marché</span>' : ''}${tx.features_review ? '<span class="tag-todo" title="Type de bien repris automatiquement : à vérifier">Type à vérifier</span>' : ''}
+      <div class="detail-kicker">${badge(tx.kind)}<span class="detail-type">${esc(unitTitle(u, tx))}</span>${tx.origin === 'marche' ? '<span class="tag-market" title="Vente ou location que je n’ai pas réalisée moi-même">Référence du marché</span>' : ''}${tx.features_review && !isClient() ? '<span class="tag-todo" title="Type de bien repris automatiquement : à vérifier">Type à vérifier</span>' : ''}
         ${u.is_demo ? '<span class="tag-demo">Démo – données fictives</span>' : ''}</div>
       ${priceBlock(tx, tx.source)}
-      <div class="detail-sub"><span>${tx.tx_date_precision === 'annee' ? `${verb} en <b>${txDate(tx)}</b> <small>(date exacte inconnue)</small>` : `${verb} le <b>${date(tx.tx_date)}</b>${tx.kind === 'vente' && tx.tx_date_event === 'acte' ? ' <small>(date de l’acte, compromis inconnu)</small>' : ''}`}</span>${dist != null ? `<span>à <b>${distance(dist)}</b> à vol d’oiseau</span>` : ''}</div>
-      <div class="detail-address">${esc(a.street)}${a.number ? ' ' + esc(a.number) : ''}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
+      <div class="detail-sub"><span>${tx.tx_date_precision === 'annee' ? `${verb} en <b>${txDate(tx)}</b> <small>(date exacte inconnue)</small>` : `${verb} le <b>${date(tx.tx_date)}</b>${tx.kind === 'vente' && tx.tx_date_event === 'acte' ? ' <small>(date de l’acte, compromis inconnu)</small>' : ''}`}</span>${dist != null ? `<span>à <b>${dist$(dist)}</b> à vol d’oiseau</span>` : ''}</div>
+      <div class="detail-address">${esc(streetLine(a))}, ${esc(a.postal_code)} ${esc(a.localite)} · commune de ${esc(a.commune)}</div>
       ${sheetButton(u.id, tx.id)}
     </div>
-    <div id="detail-gallery">${tx.photo_id ? galleryHtml([{ id: tx.photo_id, room: null }], null) : ''}</div>
-    ${reviewHtml(tx)}
+    <div id="detail-gallery">${coverOf(tx) ? galleryHtml([{ id: coverOf(tx), room: null }], null) : ''}</div>
+    ${isClient() ? '' : reviewHtml(tx)}
     ${factsHtml(tx)}
     ${commercialHtml(tx)}
     ${evolutionHtml(u, tx)}
@@ -230,26 +232,27 @@ export async function renderDetail(sel) {
     </div>
     ${siblings.length ? `<h3 class="section-title">Autres lots à cette adresse (${siblings.length})</h3>
       <div class="unit-pick">${siblings.map((x) => refCard(x, { showDist: false })).join('')}</div>` : ''}
-    <div class="detail-actions">
+    ${isClient() ? '' : `<div class="detail-actions">
       <button type="button" class="btn btn-secondary" data-act="edit">Modifier</button>
       <button type="button" class="btn btn-secondary" data-act="new-tx">${tx.kind === 'location' ? 'Nouvelle location de ce lot' : 'Nouvelle transaction'}</button>
       <button type="button" class="btn btn-ghost" data-act="add-unit">Autre lot à cette adresse</button>
       <button type="button" class="btn btn-danger" data-act="archive">Archiver</button>
-    </div>`;
+    </div>`}`;
   hydratePhotos(body);
   if (!sel.keepScroll) body.scrollTop = 0;
   body.onclick = (e) => {
     const b = e.target.closest('[data-act], .ref, .hist');
     if (!b) return;
     if (b.dataset.act === 'photo') {
-      const list = gallery.length ? gallery : (tx.photo_id ? [{ id: tx.photo_id, room: null }] : []);
-      openLightbox(list, Number(b.dataset.i) || 0);
+      const list = gallery.length ? gallery : (coverOf(tx) ? [{ id: coverOf(tx), room: null }] : []);
+      openLightbox(list, Number(b.dataset.i) || 0, isClient() ? {} : { clientToggle: true, onChange: () => renderDetail({ ...sel, keepScroll: true }) });
     } else if (b.classList.contains('ref')) {
       const x = ctx.results.find((y) => y.unit.id === b.dataset.unit);
       ctx.handlers.select({ addressId: a.id, unitId: x.unit.id, txId: x.tx.id, fromChooser: sel.fromChooser });
     } else if (b.classList.contains('hist')) {
       ctx.handlers.select({ ...sel, txId: b.dataset.tx, keepScroll: true });
     } else if (b.dataset.act === 'chooser') ctx.handlers.chooser(a.id);
+    else if (isClient() && ['edit', 'new-tx', 'add-unit', 'archive'].includes(b.dataset.act)) return; // mode client : lecture seule
     else if (b.dataset.act === 'edit') ctx.handlers.edit(u.id, tx.id);
     else if (b.dataset.act === 'new-tx') ctx.handlers.newTx(u.id, tx.kind);
     else if (b.dataset.act === 'add-unit') ctx.handlers.addUnit(a);
@@ -266,10 +269,11 @@ export async function renderDetail(sel) {
   }
   if (store.state.selected?.unitId !== u.id) return;
   const ftx = full.transactions.find((t) => t.id === tx.id);
-  gallery = ftx?.photos || [];
+  markKnown(ftx?.photos);
+  gallery = visiblePhotos(ftx?.photos);
   const gEl = $('#detail-gallery');
-  if (gallery.length > 1 || (gallery.length === 1 && (gallery[0].id !== tx.photo_id || gallery[0].room))) {
-    gEl.innerHTML = galleryHtml(gallery, tx.photo_id);
+  if (gallery.length > 1 || (gallery.length === 1 && (gallery[0].id !== tx.photo_id || gallery[0].room || (!isClient() && isPhotoMarked(gallery[0].id))))) {
+    gEl.innerHTML = galleryHtml(gallery, coverOf(tx));
     hydratePhotos(gEl);
   } else if (!gallery.length) gEl.innerHTML = '';
   $('#detail-extra').innerHTML = `
@@ -277,7 +281,7 @@ export async function renderDetail(sel) {
     <div class="history">${full.transactions.map((t) => `<button type="button" class="hist${t.id === tx.id ? ' current' : ''}" data-tx="${t.id}">
       ${badge(t.kind)}<span><b>${askOnly(t) ? `${euro(askedOf(t))}${t.kind === 'vente' ? '' : '/mois HC'} demandé` : t.kind === 'vente' ? euro(t.price) : `${euro(t.rent)}/mois HC`}</b><br><small>${txDateLong(t, t.kind === 'vente' ? 'Vendu' : 'Loué')}${t.origin === 'marche' ? ' · marché' : ''}${t.property_type !== u.property_type ? ` · ${esc(store.config.propertyTypes[t.property_type] || '')}` : ''}</small></span>
       <small>${t.id === tx.id ? 'Affichée' : 'Voir'}</small></button>`).join('')}</div>
-    ${ftx?.notes ? `<h3 class="section-title">Notes personnelles</h3>
+    ${ftx?.notes && !isClient() ? `<h3 class="section-title">Notes personnelles</h3>
       <button type="button" class="btn btn-secondary" data-act="notes" aria-expanded="false">${icons.eye}Afficher mes notes</button>
       <div class="notes-box" id="notes-box" hidden>${esc(ftx.notes)}</div>` : ''}`;
 }
@@ -295,11 +299,15 @@ function galleryHtml(photos, coverId) {
       <img class="detail-photo skel" data-photo="${cover.id}" alt="">
       ${n > 1 ? `<span class="gal-count">${icons.photos}${n} photos</span>` : ''}
       ${cover.room ? `<span class="gal-room-tag">${esc(cover.room)}</span>` : ''}
+      ${hiddenTag(cover)}
     </button>
     ${n > 1 ? `<div class="gal-strip" role="list">${photos.map((p, i) => `<button type="button" role="listitem" class="gal-thumb${i === ci ? ' is-cover' : ''}" data-act="photo" data-i="${i}" aria-label="${label(p, i)}">
-      <img class="skel" data-photo="${p.id}" alt="" loading="lazy"><span>${p.room ? esc(p.room) : `Photo ${i + 1}`}</span></button>`).join('')}</div>` : ''}
+      <img class="skel" data-photo="${p.id}" alt="" loading="lazy">${hiddenTag(p)}<span>${p.room ? esc(p.room) : `Photo ${i + 1}`}</span></button>`).join('')}</div>` : ''}
   </div>`;
 }
+
+// Mode professionnel : repère des photos qui ne seront pas montrées au client
+const hiddenTag = (p) => (!isClient() && isPhotoMarked(p.id) ? '<span class="gal-hidden" title="Cette photo n’est pas montrée en mode client">Masquée en mode client</span>' : '');
 
 function toggleNotes(btn) {
   const box = $('#notes-box');

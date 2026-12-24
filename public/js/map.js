@@ -1,6 +1,9 @@
 // Carte 2D (Leaflet). Un repère par adresse ; plusieurs unités → un repère commun.
 import { store } from './store.js';
 import { shortPrice, esc } from './format.js';
+import { shownPos, streetLine } from './client.js';
+// Position affichée d'une adresse (approximative en mode client)
+const ll = (a) => { const p = shownPos(a); return [p.lat, p.lng]; };
 
 let map, markersLayer, originLayer, baseLayers = {}, currentBase;
 const markers = new Map(); // addressId → marker
@@ -90,7 +93,7 @@ function cluster(groups, selectedAddressId) {
   const zoom = map.getZoom();
   const out = [];
   for (const g of groups) {
-    const p = map.project([g.address.lat, g.address.lng], zoom);
+    const p = map.project(ll(g.address), zoom);
     if (g.address.id === selectedAddressId || zoom >= 18) { out.push({ groups: [g], p }); continue; }
     const c = out.find((k) => k.groups[0].address.id !== selectedAddressId && Math.abs(k.p.x - p.x) < 74 && Math.abs(k.p.y - p.y) < 30);
     if (c) c.groups.push(g); else out.push({ groups: [g], p });
@@ -108,7 +111,7 @@ export function renderMarkers(groups, selectedAddressId) {
       const kinds = new Set(c.groups.flatMap((g) => g.items.map((i) => i.tx.kind)));
       const cls = kinds.size > 1 ? 'mixte' : [...kinds][0];
       const mk = isMarketGroup(c.groups.flatMap((g) => g.items));
-      const bounds = L.latLngBounds(c.groups.map((g) => [g.address.lat, g.address.lng]));
+      const bounds = L.latLngBounds(c.groups.map((g) => ll(g.address)));
       const m = L.marker(bounds.getCenter(), {
         icon: L.divIcon({ className: 'pin-icon', iconSize: null,
           html: `<div class="pin pin-${cls}${mk ? ' pin-market' : ''} pin-cluster" title="${n} biens : touchez pour zoomer"><span class="pin-label"><i>${n}</i>biens</span><span class="pin-tail"></span></div>` }),
@@ -126,10 +129,10 @@ export function renderMarkers(groups, selectedAddressId) {
     const g = c.groups[0];
     const sel = g.address.id === selectedAddressId;
     const { html, mk } = pinHtml(g, sel);
-    const m = L.marker([g.address.lat, g.address.lng], {
+    const m = L.marker(ll(g.address), {
       icon: L.divIcon({ className: `pin-icon${sel ? ' selected' : ''}`, html, iconSize: null }),
       riseOnHover: true, keyboard: true,
-      title: `${g.address.street} ${g.address.number || ''}`.trim(),
+      title: streetLine(g.address),
       zIndexOffset: sel ? 10000 : mk ? -1000 : 0, // mes ventes passent devant les références du marché
     });
     m.on('click', () => onSelectAddress(g.address.id));
@@ -165,7 +168,7 @@ export function fitTo(search, groups, { animate = true } = {}) {
     const [w, s, e, n] = search.bbox;
     map.fitBounds([[s, w], [n, e]], { ...pad, animate, maxZoom: 16 });
   } else if (groups.length) {
-    map.fitBounds(L.latLngBounds(groups.map((g) => [g.address.lat, g.address.lng])), { ...pad, animate, maxZoom: 16 });
+    map.fitBounds(L.latLngBounds(groups.map((g) => ll(g.address))), { ...pad, animate, maxZoom: 16 });
   }
 }
 
@@ -179,7 +182,7 @@ export function revealAddress(address) {
   if (!address) return;
   const desktop = window.matchMedia('(min-width: 900px)').matches;
   const size = map.getSize();
-  const p = map.latLngToContainerPoint([address.lat, address.lng]);
+  const p = map.latLngToContainerPoint(ll(address));
   const visibleBottom = desktop ? size.y : size.y * 0.28;
   // marge suffisante pour que l’étiquette de prix ne passe pas sous les boutons de la carte
   if (p.x < 70 || p.x > size.x - 80 || p.y < 70 || p.y > visibleBottom - 30) {

@@ -9,7 +9,9 @@ import { renderList, renderContext, renderActiveFilters, renderFiltersPanel, ini
 import { initSheet, setResults, renderDetail, renderUnitChooser, hideSheet, invalidateDetail } from './sheet.js';
 import { initEditor, openEditor, editorOpen } from './editor.js';
 import { initSettings, openSettings } from './settings.js';
-import { initCompare, prune as pruneCompare } from './compare.js';
+import { initCompare, prune as pruneCompare, rerender as rerenderCompare } from './compare.js';
+import { initClient, isClient } from './client.js';
+import { closeLightbox } from './lightbox.js';
 import { loadBackupStatus, backupAlertText } from './autobackup.js';
 
 let results = [];
@@ -95,8 +97,8 @@ async function startApp() {
   // Contrôles
   $$('#kind-seg [data-kind]').forEach((b) => b.addEventListener('click', () => store.set({ kind: b.dataset.kind })));
   $('#more-filters-btn').addEventListener('click', () => toggleFilters());
-  $('#add-btn').addEventListener('click', () => openEditor('new'));
-  $('#fab-add').addEventListener('click', () => openEditor('new'));
+  $('#add-btn').addEventListener('click', () => { if (!isClient()) openEditor('new'); });
+  $('#fab-add').addEventListener('click', () => { if (!isClient()) openEditor('new'); });
   $('#settings-btn').addEventListener('click', openSettings);
   $('#fit-btn').addEventListener('click', () => mapMod.fitTo(store.state.search, groups));
   $('#locate-btn').addEventListener('click', locate);
@@ -119,6 +121,14 @@ async function startApp() {
   swipePanel();
   initProgressiveList();
   initMarketTools();
+  // Phase 5 : mode présentation client (bouton dans la barre du haut)
+  await initClient({ changed: () => {
+    closeLightbox();
+    if (isClient()) { $('#settings').hidden = true; closeSuggestions(); }
+    refresh({ keepScroll: true });
+    if (store.state.selected?.addressId && !store.state.selected.unitId && !$('#sheet').hidden) renderUnitChooser(store.state.selected.addressId);
+    rerenderCompare();
+  } });
   // Phase 4 : comparaison. Le bandeau prend sa propre place sous la carte : la carte se réajuste.
   initCompare({ changed: () => setTimeout(() => mapMod.invalidate(), 30) });
   window.addEventListener('resize', () => mapMod.invalidate());
@@ -322,6 +332,7 @@ function closeSheet({ restoreView = true } = {}) {
 }
 
 async function archive(txId) {
+  if (isClient()) return;
   try {
     await api(`/transactions/${txId}/archive`, { method: 'POST' });
   } catch (e) { toast(e.message, { type: 'err' }); return; }
