@@ -12,6 +12,11 @@ import { PhotoRepository, type PhotoCompressee } from './photos'
 
 export type DonneesPiste = Donnees<Piste>
 
+/** Le dossier a une relance d'une autre nature qu'une vérification d'annonce (appel, rendez-vous…). */
+export function relanceProtegee(p: Pick<Piste, 'prochaineRelanceAt' | 'prochaineAction' | 'statut' | 'archivedAt'> & { cloture?: Piste['cloture'] }): boolean {
+  return estActive(p) && !!p.prochaineRelanceAt && !!p.prochaineAction && p.prochaineAction !== 'verifier_annonce'
+}
+
 /** Dossier actif : ni clôturé, ni archivé, ni gagné ou perdu. */
 export function estActive(p: { statut: Piste['statut']; archivedAt?: string | null; cloture?: Piste['cloture'] }): boolean {
   return !p.archivedAt && !p.cloture && p.statut !== 'gagne' && p.statut !== 'perdu'
@@ -117,8 +122,8 @@ export class PisteRepository extends RepositoryBase<Piste> {
    * Étape 6 : vérification rapide d'une annonce (un appui), datée et gardée dans l'historique.
    * - « Annonce retirée » ou « lien inaccessible » ne sont jamais traités comme « vendu » :
    *   ils créent une action « Vérifier l'annonce ».
-   * - Une relance choisie à la main (appel, rendez-vous…) n'est jamais écrasée sans `remplacer: true` :
-   *   on note seulement la date de vérification suivante.
+   * - Une relance d'une autre nature (appel, rendez-vous…) n'est jamais écrasée sans `remplacer: true` :
+   *   on note seulement la date de vérification suivante (elle a sa propre ligne à l'accueil).
    * - « Vendu confirmé » ne clôture pas d'office : l'écran propose ensuite la clôture.
    */
   async verifierAnnonce(
@@ -151,8 +156,10 @@ export class PisteRepository extends RepositoryBase<Piste> {
     patch.verifications = [...(p.verifications ?? []), entree]
     patch.veilleProchaine = v.prochaine ? v.prochaine.toISOString() : null
 
-    // Relance du dossier : on ne touche pas à une relance manuelle encore à venir, sauf accord explicite.
-    const protegee = !!p.relanceManuelle && !!p.prochaineRelanceAt && p.prochaineAction !== 'verifier_annonce' && estActive(p)
+    // Relance du dossier et vérification de l'annonce sont indépendantes : une relance d'une autre
+    // nature (appel, rendez-vous, courrier…) n'est jamais remplacée, sauf accord explicite. Ainsi,
+    // même faites hors ligne sur deux appareils, une vérification n'écrase pas un appel programmé.
+    const protegee = relanceProtegee(p)
     const relanceConservee = protegee && !v.remplacer
     if (!relanceConservee && v.prochaine) {
       patch.prochaineRelanceAt = v.prochaine.toISOString()

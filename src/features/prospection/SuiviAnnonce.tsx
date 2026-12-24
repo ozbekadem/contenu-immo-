@@ -1,11 +1,12 @@
 import { CalendarClock, ChevronDown, ExternalLink, Pencil, Phone, SearchCheck, TrendingDown, TrendingUp } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { RelanceChoix } from '@/components/RelanceChoix'
 import { classesBouton } from '@/components/ui/Bouton'
 import { Card, SectionTitle } from '@/components/ui/Card'
 import { Puce, Saisie } from '@/components/ui/Champ'
 import { Feuille } from '@/components/ui/Feuille'
-import { pistes } from '@/data/repositories/pistes'
+import { pistes, relanceProtegee } from '@/data/repositories/pistes'
 import type { Piste } from '@/data/types'
 import {
   dateSuggeree,
@@ -37,7 +38,16 @@ const ETAT: Record<string, string> = {
 
 /** Étape 6 : tout le suivi de l'annonce sur la fiche, sans créer de nouveau dossier quand le prix, l'agence ou le lien changent. */
 export function SuiviAnnonce({ piste, maintenant }: { piste: Piste; maintenant: Date }) {
-  const [verifier, setVerifier] = useState(false)
+  // Depuis l'accueil (« Fait » sur une vérification d'annonce) : la feuille s'ouvre directement.
+  const { state, pathname } = useLocation() as { state: { verifier?: boolean } | null; pathname: string }
+  const navigate = useNavigate()
+  const [verifier, setVerifier] = useState(!!state?.verifier)
+  useEffect(() => {
+    if (!state?.verifier) return
+    document.getElementById('suivi-annonce')?.scrollIntoView({ block: 'center' })
+    // Consommé une fois : une actualisation ou un retour ne rouvre pas la feuille.
+    navigate(pathname, { replace: true, state: null })
+  }, [state, pathname, navigate])
   const [modifier, setModifier] = useState(false)
   const [historique, setHistorique] = useState(false)
   const { suiviJours, enVenteJours } = durees(piste, maintenant)
@@ -182,7 +192,7 @@ function FeuilleVerification({ piste, ouverte, fermer }: { piste: Piste; ouverte
     const d = dateSuggeree(r, new Date(), piste.prix, nouveauPrix)
     setDate(d ? d.toISOString() : null)
   }
-  const protegee = !!piste.relanceManuelle && !!piste.prochaineRelanceAt && piste.prochaineAction !== 'verifier_annonce' && !piste.cloture
+  const protegee = relanceProtegee(piste)
 
   const enregistrer = async () => {
     if (!resultat) return
@@ -269,8 +279,8 @@ function FeuilleVerification({ piste, ouverte, fermer }: { piste: Piste; ouverte
               {protegee && (
                 <div className="rounded-2xl bg-ambre/15 p-3 text-sm">
                   <p>
-                    Ta relance « {LIBELLE_ACTION[piste.prochaineAction ?? 'appeler']} » du <strong>{dateBe(new Date(piste.prochaineRelanceAt!))}</strong> est conservée. La vérification sera
-                    simplement notée pour la date choisie.
+                    Ta relance « {LIBELLE_ACTION[piste.prochaineAction ?? 'appeler']} » du <strong>{dateBe(new Date(piste.prochaineRelanceAt!))}</strong> est conservée. La vérification est
+                    notée à part pour la date choisie (elle aura sa propre ligne à l’accueil).
                   </p>
                   <label className="mt-2 flex items-center gap-2 font-semibold">
                     <input type="checkbox" checked={remplacer} onChange={(e) => setRemplacer(e.target.checked)} className="size-5 accent-[var(--primaire)]" />

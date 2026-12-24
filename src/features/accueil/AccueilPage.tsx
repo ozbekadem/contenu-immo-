@@ -9,6 +9,7 @@ import { Avatar } from '@/components/ui/Avatar'
 import { Feuille } from '@/components/ui/Feuille'
 import { contacts } from '@/data/repositories/contacts'
 import { interactions } from '@/data/repositories/interactions'
+import { pistes } from '@/data/repositories/pistes'
 import { dateBe, debutJour, ecartJours } from '@/domain/dates'
 import { LIBELLE_ACTION } from '@/domain/resultats'
 import { noterEchange, ouvrirMenuContact } from '@/features/actions/actions'
@@ -16,7 +17,7 @@ import { initiales } from '@/features/contacts/affichage'
 import { fileAppels, useSuivables, type Suivable } from '@/features/aujourdhui/useSuivables'
 
 /** Les trois groupes de l'accueil, dans l'ordre où on les traite. */
-export function grouperRelances(liste: Suivable[], maintenant: Date) {
+export function grouperRelances<T extends Suivable>(liste: T[], maintenant: Date) {
   const aujourdhui = debutJour(maintenant).getTime()
   const demain = aujourdhui + 86_400_000
   const quand = (s: Suivable) => (s.prochaineRelanceAt ? new Date(s.prochaineRelanceAt).getTime() : Number.NEGATIVE_INFINITY)
@@ -27,6 +28,24 @@ export function grouperRelances(liste: Suivable[], maintenant: Date) {
     jour: actifs.filter((s) => quand(s) >= aujourdhui && quand(s) < demain),
     prochaines: actifs.filter((s) => quand(s) >= demain),
   }
+}
+
+/** Ligne de l'accueil : une relance, ou (étape 6) la vérification d'une annonce suivie à part. */
+export type LigneAccueil = Suivable & { verification?: boolean }
+
+/**
+ * Relance téléphonique et vérification d'annonce coexistent : quand un dossier garde un appel
+ * (ou un rendez-vous) programmé et que la vérification de son annonce tombe à une autre date,
+ * la vérification a sa propre ligne. Pas de doublon quand la relance du dossier est déjà « Vérifier l'annonce ».
+ */
+export function lignesVerification(liste: Suivable[]): LigneAccueil[] {
+  return liste
+    .filter(({ piste }) => {
+      if (!piste || piste.categorie !== 'annonce' || !piste.veilleProchaine || piste.cloture) return false
+      // La relance du dossier est déjà « Vérifier l'annonce » : une seule ligne.
+      return piste.prochaineAction !== 'verifier_annonce'
+    })
+    .map((s) => ({ ...s, cle: `v-${s.piste!.id}`, prochaineRelanceAt: s.piste!.veilleProchaine, verification: true }))
 }
 
 function salutation(d: Date): string {
@@ -58,7 +77,7 @@ function Compteur({ n, libelle, icone: Icone, ton, onClick, lien }: { n: number;
 
 const BOUTON = 'presse flex h-11 items-center justify-center gap-1.5 rounded-full text-sm font-bold lg:size-11 lg:gap-0'
 
-function Ligne({ s, maintenant, reporter }: { s: Suivable; maintenant: Date; reporter: (s: Suivable) => void }) {
+function Ligne({ s, maintenant, reporter }: { s: LigneAccueil; maintenant: Date; reporter: (s: LigneAccueil) => void }) {
   const activite = useActivite()
   const navigate = useNavigate()
   const c = s.contact
@@ -70,7 +89,8 @@ function Ligne({ s, maintenant, reporter }: { s: Suivable; maintenant: Date; rep
   const categorie = s.piste
     ? `${objectif === 'achat' ? 'À acheter' : 'Mandat'} · ${s.piste.categorie === 'annonce' ? 'Annonce' : 'Maison vide'}`
     : 'Portefeuille'
-  const action = s.piste?.prochaineAction ? LIBELLE_ACTION[s.piste.prochaineAction] : 'Relancer'
+  const derniere = s.piste?.verifications?.at(-1)?.resultat
+  const action = s.verification ? (derniere === 'remise' || derniere === 'agence' ? 'Réexaminer le dossier (annonce)' : 'Vérifier l’annonce') : s.piste?.prochaineAction ? LIBELLE_ACTION[s.piste.prochaineAction] : 'Relancer'
   const echeance = relance === null ? 'date à fixer' : ecart! < 0 ? `retard ${-ecart!} j · ${dateBe(relance)}` : ecart === 0 ? "aujourd'hui" : dateBe(relance)
   const IconeCat = s.piste ? (s.piste.categorie === 'annonce' ? Signpost : DoorOpen) : null
 
@@ -114,7 +134,10 @@ function Ligne({ s, maintenant, reporter }: { s: Suivable; maintenant: Date; rep
         <button type="button" onClick={() => reporter(s)} className={`${BOUTON} bg-surface-2 text-texte`} aria-label={`Reporter · ${s.titre}`}>
           <CalendarClock className="size-[18px]" aria-hidden /> <span className="lg:hidden">Reporter</span>
         </button>
-        <button type="button" onClick={() => noterEchange(c?.id ?? null, s.piste?.id ?? null)} className={`${BOUTON} bg-nuit text-white`} aria-label={`C’est fait · ${s.titre}`}>
+        <button
+          type="button"
+          onClick={() => (s.verification ? navigate(s.lien, { state: { verifier: true } }) : noterEchange(c?.id ?? null, s.piste?.id ?? null))}
+          className={`${BOUTON} bg-nuit text-white`} aria-label={`C’est fait · ${s.titre}`}>
           <Check className="size-[18px]" aria-hidden /> <span className="lg:hidden">Fait</span>
         </button>
       </div>
@@ -122,7 +145,7 @@ function Ligne({ s, maintenant, reporter }: { s: Suivable; maintenant: Date; rep
   )
 }
 
-function Section({ id, titre, lignes, maintenant, reporter, ton = '' }: { id: string; titre: string; lignes: Suivable[]; maintenant: Date; reporter: (s: Suivable) => void; ton?: string }) {
+function Section({ id, titre, lignes, maintenant, reporter, ton = '' }: { id: string; titre: string; lignes: LigneAccueil[]; maintenant: Date; reporter: (s: LigneAccueil) => void; ton?: string }) {
   if (lignes.length === 0) return null
   return (
     <section id={id} className="scroll-mt-20">
@@ -144,11 +167,11 @@ export default function AccueilPage() {
   const activite = useActivite()
   const { profil } = useAuth()
   const [voirProchaines, setVoirProchaines] = useState(false)
-  const [aReporter, setAReporter] = useState<Suivable | null>(null)
+  const [aReporter, setAReporter] = useState<LigneAccueil | null>(null)
 
   const { retard, jour, prochaines, achats, mandats, appels } = useMemo(() => {
     const l = liste ?? []
-    const g = grouperRelances(l, maintenant)
+    const g = grouperRelances([...l, ...lignesVerification(l)], maintenant)
     return {
       ...g,
       achats: l.filter((s) => s.piste && objectifPiste(s.piste, activite) === 'achat').length,
@@ -163,7 +186,8 @@ export default function AccueilPage() {
   const reporter = async (iso: string | null) => {
     const s = aReporter
     if (!s || !iso) return
-    if (s.piste) await interactions.reporter(s.piste.id, new Date(iso))
+    if (s.verification && s.piste) await pistes.modifier(s.piste.id, { veilleProchaine: iso })
+    else if (s.piste) await interactions.reporter(s.piste.id, new Date(iso))
     else if (s.contact) await contacts.modifier(s.contact.id, { prochaineRelanceAt: iso })
     setAReporter(null)
   }

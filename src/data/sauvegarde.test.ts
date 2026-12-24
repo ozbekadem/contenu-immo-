@@ -66,3 +66,33 @@ describe('Import de contacts', () => {
     expect((await contacts.tous()).filter((c) => !c.archivedAt).map((c) => c.id)).toEqual([marc.id])
   })
 })
+
+describe('Audit : sauvegarde et restauration sur un appareil vierge', () => {
+  it('un dossier d’annonce complet (vérifications, annonceur, prix, relances, historique) revient à l’identique', async () => {
+    const { PisteRepository } = await import('./repositories/pistes')
+    const { InteractionRepository } = await import('./repositories/interactions')
+    const source = new LinkimmoDB(`audit-src-${crypto.randomUUID()}`)
+    const pr = new PisteRepository(source)
+    const p = await pr.creerDepuisTerrain({
+      categorie: 'annonce', source: null, telephone: '0471 00 00 00', nomProprietaire: 'Test', adresse: { rue: 'Rue Test', numero: '1', boite: '', cp: '6000', ville: 'Charleroi' },
+      position: null, adresseAChercher: false, typeBien: null, prix: 250000, sourceUrl: 'https://www.immoweb.be/fr/annonce/x/1', indices: [], notes: 'note', photos: [], objectif: 'mandat',
+    })
+    await pr.modifier(p.id, { annonceur: { type: 'agence', nom: 'Agence Test', telephone: '071', email: '' }, miseEnVenteReelle: '2026-01-01T09:00:00.000Z' })
+    await pr.verifierAnnonce((await pr.get(p.id))!, { resultat: 'prix', prix: 230000, prochaine: new Date('2027-01-15T08:00:00.000Z') })
+    await new InteractionRepository(source).enregistrerResultat({ contactId: p.contactId, pisteId: p.id, type: 'appel', resultat: 'pas_reponse', relance: new Date('2027-01-10T08:00:00.000Z') })
+    const avant = (await pr.get(p.id))!
+
+    const fichier = JSON.stringify(await creerSauvegarde(source))
+    const vierge = new LinkimmoDB(`audit-dst-${crypto.randomUUID()}`)
+    const bilan = await restaurer(vierge, lireSauvegarde(fichier))
+    expect(bilan.ignorees).toBe(0)
+    const apres = (await new PisteRepository(vierge).get(p.id))!
+    for (const champ of ['annonceur', 'miseEnVenteReelle', 'verifications', 'historiquePrix', 'prix', 'prochaineRelanceAt', 'prochaineAction', 'veilleProchaine', 'tentatives', 'notes'] as const)
+      expect(apres[champ]).toEqual(avant[champ])
+    expect(await vierge.interactions.count()).toBe(1)
+    expect(await vierge.contacts.count()).toBe(1)
+    expect(await vierge.biens.count()).toBe(1)
+    // Les fiches restaurées repartent vers le serveur
+    expect(await vierge.outbox.count()).toBeGreaterThan(0)
+  })
+})

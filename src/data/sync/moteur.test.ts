@@ -178,3 +178,59 @@ describe('Synchronisation entre appareils', () => {
     expect(serveur.lignes.size).toBe(1)
   })
 })
+
+describe('Audit : un même dossier modifié sur l’iPhone et l’ordinateur', () => {
+  const saisie = {
+    categorie: 'annonce' as const, source: null, telephone: '0471 00 00 00', nomProprietaire: 'Test', adresse: null, position: null,
+    adresseAChercher: false, typeBien: null, prix: 200000, sourceUrl: 'https://www.immoweb.be/fr/annonce/x/1', indices: [], notes: '', photos: [], objectif: 'mandat' as const,
+  }
+
+  it('hors ligne : un appel noté sur l’ordinateur et une vérification d’annonce sur l’iPhone sont gardés tous les deux', async () => {
+    const { PisteRepository } = await import('../repositories/pistes')
+    const { InteractionRepository } = await import('../repositories/interactions')
+    const tel = appareil('iphone')
+    const pc = appareil('pc')
+    const p = await new PisteRepository(tel.db).creerDepuisTerrain(saisie)
+    await tel.moteur.synchroniser()
+    await pc.moteur.synchroniser()
+
+    // Ordinateur (hors ligne) : appel, pas de réponse, rappel programmé à la main
+    const rappel = new Date(Date.now() + 10 * 86_400_000)
+    await new InteractionRepository(pc.db).enregistrerResultat({ contactId: p.contactId, pisteId: p.id, type: 'appel', resultat: 'pas_reponse', relance: rappel })
+    // iPhone (hors ligne) : prix baissé
+    const pt = new PisteRepository(tel.db)
+    await pt.verifierAnnonce((await pt.get(p.id))!, { resultat: 'prix', prix: 185000, prochaine: new Date(Date.now() + 15 * 86_400_000) })
+
+    await pc.moteur.synchroniser()
+    await tel.moteur.synchroniser()
+    await pc.moteur.synchroniser()
+    for (const a of [tel, pc]) {
+      const f = (await new PisteRepository(a.db).get(p.id))!
+      expect(f.prix).toBe(185000)
+      expect(f.verifications?.map((v) => v.resultat)).toEqual(['prix'])
+      expect(f.tentatives).toBe(1)
+      expect(f.prochaineRelanceAt).toBe(rappel.toISOString())
+      expect(await a.db.interactions.count()).toBe(1)
+    }
+  })
+
+  it('limite connue : deux vérifications du même dossier faites hors ligne sur les deux appareils, la plus récente gagne (même résultat sur les deux appareils)', async () => {
+    const { PisteRepository } = await import('../repositories/pistes')
+    const tel = appareil('iphone')
+    const pc = appareil('pc')
+    const p = await new PisteRepository(tel.db).creerDepuisTerrain(saisie)
+    await tel.moteur.synchroniser()
+    await pc.moteur.synchroniser()
+    const pt = new PisteRepository(tel.db)
+    const pp = new PisteRepository(pc.db)
+    await pt.verifierAnnonce((await pt.get(p.id))!, { resultat: 'en_vente', prochaine: new Date() })
+    await pp.verifierAnnonce((await pp.get(p.id))!, { resultat: 'option', prochaine: new Date() })
+    await tel.moteur.synchroniser()
+    await pc.moteur.synchroniser()
+    await tel.moteur.synchroniser()
+    const a = (await pt.get(p.id))!.verifications!
+    const b = (await pp.get(p.id))!.verifications!
+    expect(a).toEqual(b)
+    expect(a).toHaveLength(1)
+  })
+})

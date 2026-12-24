@@ -48,14 +48,14 @@ const DAY = 86400000;
   // 2. +30 j : toujours en vente → revérifier dans 30 jours
   await au(30); await p.goto(url); await w(1500);
   await verifier('Toujours en vente');
-  t = await main(); ok('Toujours en vente → vérifier dans 30 j (26/02/2027)', /Vérifier l’annonce · 26\/02\/2027/.test(t), (t.match(/Vérifier l’annonce · \S+/) || [''])[0]);
+  t = await main(); ok('Toujours en vente → vérifier dans 30 j (26/02/2027), à part de la relance du dossier', /Prochaine : 26\/02\/2027/.test(t), (t.match(/Prochaine : \S+/) || [''])[0]);
 
   // 3. +60 j : baisse de prix → écart en € et en %, revérifier dans 15 j
   await au(60);
   await verifier('Prix modifié', () => p.fill('input[aria-label="Nouveau prix"]', '229000'));
   t = await main();
   ok('Baisse de prix : −20 000 € (−8 %) par rapport au prix initial', /−20\s000 € \(−8 %\)/.test(t) && /Prix initial : 249\s000/.test(t));
-  ok('Baisse de prix → vérifier dans 15 j (13/03/2027)', /Vérifier l’annonce · 13\/03\/2027/.test(t));
+  ok('Baisse de prix → vérifier dans 15 j (13/03/2027)', /Prochaine : 13\/03\/2027/.test(t));
 
   // 4. +75 j : annonce retirée → jamais « vendu », action de vérification à 7 j
   await au(75);
@@ -63,7 +63,7 @@ const DAY = 86400000;
   t = await p.textContent('role=dialog'); ok('Retirée : message « ce n’est pas considéré comme vendu »', /pas considéré comme vendu/.test(t));
   await p.click('role=dialog >> text=Enregistrer la vérification'); await w(900);
   t = await main();
-  ok('Retirée → dossier toujours ouvert, « Vérifier l’annonce » le 20/03/2027', /Vérifier l’annonce · 20\/03\/2027/.test(t) && !/Dossier clôturé/.test(t));
+  ok('Retirée → dossier toujours ouvert, vérification le 20/03/2027', /Prochaine : 20\/03\/2027/.test(t) && !/Dossier clôturé/.test(t));
   await p.goto(URL + '/mandats'); await w(1500);
   await p.click('role=button[name="Annonce retirée"]'); await w(500);
   t = await main(); ok('Mandats : filtre « Annonce retirée » retrouve la maison', /Rue des Essais 21/.test(t));
@@ -71,7 +71,7 @@ const DAY = 86400000;
   // 5. +82 j : remise en vente → réexaminer aujourd'hui
   await au(82); await p.goto(url); await w(1500);
   await verifier('Remis en vente');
-  t = await main(); ok('Remis en vente → « Réexaminer le dossier » aujourd’hui', /Réexaminer le dossier · Aujourd/.test(t), (t.match(/Réexaminer le dossier · \S+/) || [''])[0]);
+  t = await main(); ok('Remis en vente → à réexaminer aujourd’hui (20/03/2027)', /Prochaine : 20\/03\/2027|À revérifier : 20\/03\/2027/.test(t), (t.match(/(Prochaine|À revérifier) : \S+/) || [''])[0]);
 
   // 6. Nouvelle relance manuelle (appel), puis une vérification : la relance n'est pas écrasée
   await p.click('role=button[name="Reporter"]'); await w(400); await p.click('role=dialog >> role=button[name="7 j"]'); await w(900);

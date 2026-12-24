@@ -187,8 +187,10 @@ describe('Veille des annonces et affiches', () => {
     const plusTard = new Date(2026, 9, 20, 9)
     const baisse = await pistes.veillePrix(p, 219000, plusTard)
     expect(baisse.alerte).toMatch(/^Prix baissé de 16\s000 €$/)
-    expect(new Date(baisse.prochaineRelanceAt!).getDate()).toBe(4) // 20/10 + 15 j = 04/11
-    expect(baisse.prochaineAction).toBe('verifier_annonce')
+    expect(new Date(baisse.veilleProchaine!).getDate()).toBe(4) // 20/10 + 15 j = 04/11
+    // L'appel prévu à la création reste la relance du dossier : la vérification est suivie à part.
+    expect(baisse.prochaineAction).toBe('appeler')
+    expect(baisse.prochaineRelanceAt).toBe(p.prochaineRelanceAt)
     expect(baisse.historiquePrix.map((h) => h.prix)).toEqual([235000, 219000])
     expect(baisse.verifications?.map((v) => v.resultat)).toEqual(['prix'])
   })
@@ -196,7 +198,8 @@ describe('Veille des annonces et affiches', () => {
   it('annonce retirée : jamais « vendu », une vérification dans 7 jours', async () => {
     const p = await pistes.creerDepuisTerrain(saisie({ sourceUrl: 'https://www.immoweb.be/fr/annonce/x/20123456' }), { maintenant })
     const r = await pistes.veilleChangement(p, 'retiree', maintenant)
-    expect(r).toMatchObject({ veilleEtat: 'retiree', prochaineAction: 'verifier_annonce', statut: p.statut, archivedAt: null })
+    expect(r).toMatchObject({ veilleEtat: 'retiree', prochaineAction: 'appeler', statut: p.statut, archivedAt: null })
+    expect(r.veilleProchaine).not.toBeNull()
     expect(r.cloture ?? null).toBeNull()
     expect(r.alerte).toMatch(/^Annonce retirée/)
     expect(r.prochaineRelanceAt).not.toBeNull()
@@ -250,7 +253,8 @@ describe('Étape 6 : suivi des annonces', () => {
     expect(f.historiquePrix.map((h) => h.prix)).toEqual([249000, 229000])
     expect(f.annonceur).toMatchObject({ type: 'agence', nom: 'Immo Sambre' })
     expect(f.sourceUrl).toBe(lien)
-    expect(f.prochaineAction).toBe('reexaminer')
+    expect(f.prochaineAction).toBe('appeler') // relance du dossier jamais écrasée
+    expect(f.veilleProchaine).toBe(j(120).toISOString())
     expect(await db.pistes.count()).toBe(1)
   })
 })
