@@ -50,4 +50,18 @@ describe('Mise en page', () => {
     expect(await screen.findByRole('heading', { name: 'Ajouter une maison' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Onglets' })).not.toBeInTheDocument()
   })
+
+  it('+ Ajouter : un seul choix, puis la photo', async () => {
+    afficher('/reperer')
+    expect(await screen.findByRole('button', { name: /Maison à acheter/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Mandat potentiel/ })).toBeInTheDocument()
+  })
+
+  it('+ Ajouter depuis « À acheter » : directement la photo, le reste est facultatif', async () => {
+    afficher('/reperer?objectif=achat')
+    expect(await screen.findByRole('heading', { name: 'Maison à acheter' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Prendre une photo/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Enregistrer/ })).toBeEnabled()
+    expect(screen.getByText(/Rechercher le propriétaire/)).toBeInTheDocument()
+  })
 })

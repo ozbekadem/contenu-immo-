@@ -24,9 +24,12 @@ function Logo({ sombre = false, reduit = false }: { sombre?: boolean; reduit?: b
 
 /** « + Ajouter » : la capture rapide (photo, GPS, rien d'obligatoire). */
 function BoutonAjouter({ className = '', reduit = false }: { className?: string; reduit?: boolean }) {
+  // Depuis « À acheter » ou « Mandats », le choix de l'activité est déjà fait.
+  const { pathname } = useLocation()
+  const objectif = pathname === '/a-acheter' ? '?objectif=achat' : pathname === '/mandats' ? '?objectif=mandat' : ''
   return (
     <Link
-      to="/reperer"
+      to={`/reperer${objectif}`}
       aria-label="Ajouter une maison"
       className={`presse flex items-center justify-center gap-2 font-extrabold ${className}`}
     >

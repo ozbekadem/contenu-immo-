@@ -4,7 +4,7 @@ import { LinkimmoDB } from '../db'
 import { BienRepository } from './biens'
 import { ContactRepository } from './contacts'
 import { InteractionRepository } from './interactions'
-import { PisteRepository, type SaisieTerrain } from './pistes'
+import { PisteRepository, relanceInitiale, type SaisieTerrain } from './pistes'
 
 let db: LinkimmoDB
 let pistes: PisteRepository
@@ -53,6 +53,23 @@ describe('Repérage terrain', () => {
     const p = await pistes.creerDepuisTerrain(saisie({ categorie: 'maison_vide', source: 'reperage', indices: ['boite_pleine'] }), { maintenant })
     expect(p.contactId).toBeNull()
     expect(new Date(p.prochaineRelanceAt!)).toEqual(new Date(2026, 9, 14, 10, 30))
+  })
+
+  it('V2 : sans numéro, la première relance dépend de l’activité', async () => {
+    const achat = await pistes.creerDepuisTerrain(saisie({ objectif: 'achat' }), { maintenant })
+    expect(new Date(achat.prochaineRelanceAt!)).toEqual(new Date(2026, 9, 3, 10, 30))
+    expect(achat.objectif).toBe('achat')
+    const mandat = await pistes.creerDepuisTerrain(saisie({ objectif: 'mandat', adresse: null }), { maintenant })
+    expect(new Date(mandat.prochaineRelanceAt!)).toEqual(new Date(2026, 9, 1, 10, 30))
+    const tot = relanceInitiale('mandat', false, new Date(2026, 8, 30, 6, 0))
+    expect(tot).toEqual(new Date(2026, 9, 1, 9, 0))
+  })
+
+  it('V2 : une photo et le GPS suffisent pour enregistrer', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ objectif: 'achat', adresse: null, adresseAChercher: true, source: null }), { maintenant })
+    const bien = await biens.get(p.bienId)
+    expect(bien).toMatchObject({ adresse: null, adresseAChercher: true, lat: 50.4108 })
+    expect(p.prochaineRelanceAt).not.toBeNull()
   })
 
   it('repère le même bien par l’adresse ou à moins de 25 m', async () => {

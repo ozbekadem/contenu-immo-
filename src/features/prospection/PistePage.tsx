@@ -9,18 +9,21 @@ import {
   Check,
   DoorOpen,
   ExternalLink,
+  Home,
+  KeyRound,
   Navigation,
   NotebookPen,
   Phone,
   Signpost,
   TrendingDown,
   UserPlus,
+  Wallet,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { DatesCles } from '@/components/DatesCles'
 import { PiecesJointes } from '@/components/PiecesJointes'
-import { AjoutPhotos, Galerie } from '@/components/Photos'
+import { AjoutPhotos, Galerie, PhotoImage } from '@/components/Photos'
 import { RendezVousFiche } from '@/features/agenda/composants'
 import { PrixMarche } from '@/features/marche/PrixMarche'
 import { InfosPubliques } from '@/features/biens/InfosPubliques'
@@ -32,7 +35,7 @@ import { Card, SectionTitle } from '@/components/ui/Card'
 import { Puce, Saisie } from '@/components/ui/Champ'
 import { confirmer } from '@/components/ui/Confirmation'
 import { Feuille } from '@/components/ui/Feuille'
-import { RelancePill } from '@/components/ui/RelancePill'
+import { texteRelance } from '@/components/ui/RelancePill'
 import { biens } from '@/data/repositories/biens'
 import { contacts, contactVide } from '@/data/repositories/contacts'
 import { interactions } from '@/data/repositories/interactions'
@@ -334,77 +337,115 @@ export default function PistePage() {
         </p>
       )}
 
-      <Galerie liste={listePhotos} />
+      {/* En-tête du dossier : grande photo, activité, adresse */}
+      <div className="relative overflow-hidden rounded-[24px] bg-surface-2 shadow-carte">
+        {listePhotos[0] ? (
+          <PhotoImage id={listePhotos[0].id} miniature={false} className="h-60 w-full lg:h-72" />
+        ) : (
+          <div className={`grid h-44 w-full place-items-center ${objectif === 'achat' ? 'bg-achat-doux text-achat' : 'bg-mandat-doux text-mandat'}`}>
+            <Home className="size-14 opacity-60" aria-hidden />
+          </div>
+        )}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/70 to-transparent" />
+        <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold text-white ${objectif === 'achat' ? 'bg-achat' : 'bg-mandat'}`}>
+            {objectif === 'achat' ? <Wallet className="size-3.5" aria-hidden /> : <KeyRound className="size-3.5" aria-hidden />}
+            {objectif === 'achat' ? 'À acheter' : 'Mandat'}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-xs font-bold text-texte">
+            {piste.categorie === 'annonce' ? <Signpost className="size-3.5" aria-hidden /> : <DoorOpen className="size-3.5" aria-hidden />}
+            {piste.categorie === 'annonce' ? 'Annonce' : 'Maison vide'}
+          </span>
+          {piste._demo && <span className="rounded-full bg-ambre px-2.5 py-1 text-xs font-bold text-[#3a2600]">Démo</span>}
+        </div>
+        {piste.prix ? (
+          <span className="absolute right-3 top-3 rounded-full bg-primaire px-3 py-1 text-sm font-extrabold text-white">{prixLisible(piste.prix)}</span>
+        ) : null}
+        <div className="absolute inset-x-4 bottom-3 text-white">
+          <h1 className="text-2xl font-extrabold leading-tight tracking-tight drop-shadow">{adresseCourte(bien)}</h1>
+          {bien.adresse?.cp && <p className="text-sm font-medium text-white/85">{[bien.adresse.cp, bien.adresse.ville].filter(Boolean).join(' ')}</p>}
+        </div>
+      </div>
+      {listePhotos.length > 1 && <Galerie liste={listePhotos} />}
+
+      {/* Prochaine action : toujours en tête */}
+      <div className="rounded-[24px] bg-nuit p-4 text-white shadow-carte">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold uppercase tracking-wider text-white/60">Prochaine action</div>
+            <div className="mt-0.5 text-lg font-extrabold">
+              {texteRelance(couleur, piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null, maintenant)}
+            </div>
+            <div className="text-xs text-white/70">Dernier contact : {libelleDernierContact(piste.dernierContactAt ? new Date(piste.dernierContactAt) : null, maintenant)}</div>
+          </div>
+          {couleur === 'rouge' && <span className="shrink-0 rounded-full bg-suivi-rouge px-2.5 py-1 text-xs font-bold text-white">En retard</span>}
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => noterEchange(contact?.id ?? null, piste.id)} className="presse flex h-11 items-center justify-center gap-2 rounded-full bg-ambre text-sm font-extrabold text-[#3a2600]">
+            <Check className="size-4" aria-hidden /> C’est fait
+          </button>
+          <button type="button" onClick={() => setPlanifier(true)} className="presse flex h-11 items-center justify-center gap-2 rounded-full bg-white/12 text-sm font-bold text-white ring-1 ring-white/25">
+            <CalendarClock className="size-4" aria-hidden /> Reporter
+          </button>
+        </div>
+      </div>
+
+      {/* Actions rapides */}
+      <div className="grid grid-cols-4 gap-2">
+        <button
+          type="button"
+          disabled={!joignable}
+          onClick={() => contact && ouvrirMenuContact(contact.id, null, piste.id)}
+          className={`${classesBouton('primaire')} h-16 flex-col gap-0.5 rounded-2xl text-xs`}
+        >
+          <Phone className="size-5" aria-hidden /> Appeler
+        </button>
+        {itineraire ? (
+          <a href={itineraire.google} target="_blank" rel="noopener noreferrer" className={`${classesBouton('fantome')} h-16 flex-col gap-0.5 rounded-2xl text-xs`}>
+            <Navigation className="size-5" aria-hidden /> Itinéraire
+          </a>
+        ) : (
+          <span className={`${classesBouton('fantome')} h-16 flex-col gap-0.5 rounded-2xl text-xs opacity-40`} aria-disabled>
+            <Navigation className="size-5" aria-hidden /> Itinéraire
+          </span>
+        )}
+        {piste.sourceUrl ? (
+          <a href={piste.sourceUrl} target="_blank" rel="noopener noreferrer" className={`${classesBouton('fantome')} h-16 flex-col gap-0.5 rounded-2xl text-xs`}>
+            <ExternalLink className="size-5" aria-hidden /> Annonce
+          </a>
+        ) : (
+          <span className={`${classesBouton('fantome')} h-16 flex-col gap-0.5 rounded-2xl text-xs opacity-40`} aria-disabled>
+            <ExternalLink className="size-5" aria-hidden /> Annonce
+          </span>
+        )}
+        <button type="button" onClick={() => noterEchange(contact?.id ?? null, piste.id)} className={`${classesBouton('fantome')} h-16 flex-col gap-0.5 rounded-2xl text-xs`}>
+          <NotebookPen className="size-5" aria-hidden /> Noter
+        </button>
+      </div>
+      {itineraire && (
+        <a href={itineraire.waze} target="_blank" rel="noopener noreferrer" className="-mt-2 block text-center text-xs font-bold text-primaire-texte">
+          Ouvrir dans Waze
+        </a>
+      )}
+
+      {piste.alerte && (
+        <p className="flex items-center gap-2 rounded-2xl bg-suivi-rouge/10 p-3 text-sm font-bold text-suivi-rouge">
+          <AlertTriangle className="size-4" aria-hidden /> {piste.alerte} — à appeler aujourd’hui
+        </p>
+      )}
 
       <Card className="!p-5">
-        <div className="flex items-center gap-2">
-          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold text-white ${piste.categorie === 'annonce' ? 'bg-annonce' : 'bg-maison-vide'}`}>
-            {piste.categorie === 'annonce' ? <Signpost className="size-3.5" /> : <DoorOpen className="size-3.5" />}
-            {piste.categorie === 'annonce' ? 'Annonce de particulier' : 'Maison vide'}
-          </span>
-          {piste._demo && <span className="degrade rounded-full px-2.5 py-1 text-xs font-bold text-white">Démo</span>}
-        </div>
-        <h1 className="mt-2 text-2xl font-extrabold leading-tight tracking-tight">{adresseCourte(bien)}</h1>
-        {bien.adresse?.cp && <p className="text-sm font-medium text-doux">{bien.adresse.cp}</p>}
-        <Link to={`/biens/${bien.id}`} className="mt-1 inline-block text-xs font-bold text-primaire-texte">
-          Fiche du bien (position, caractéristiques, autres pistes) →
-        </Link>
-        {piste.alerte && (
-          <p className="mt-3 flex items-center gap-2 rounded-2xl bg-suivi-rouge/10 p-3 text-sm font-bold text-suivi-rouge">
-            <AlertTriangle className="size-4" aria-hidden /> {piste.alerte} — à appeler aujourd’hui
-          </p>
-        )}
+        <SectionTitle>Où en est ce dossier</SectionTitle>
         {activite === 'les_deux' && (
-          <div className="mt-4">
+          <div className="mb-3">
             <ChoixObjectif piste={piste} objectif={objectif} />
           </div>
         )}
-        <div className="mt-3">
-          <Entonnoir piste={piste} objectif={objectif} />
-        </div>
-
-        <div className="mt-4 grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            disabled={!joignable}
-            onClick={() => contact && ouvrirMenuContact(contact.id, null, piste.id)}
-            className={`${classesBouton('primaire')} h-14 flex-col gap-0.5 rounded-2xl text-xs`}
-          >
-            <Phone className="size-5" aria-hidden /> Contacter
-          </button>
-          <button type="button" onClick={() => noterEchange(contact?.id ?? null, piste.id)} className={`${classesBouton('fantome')} h-14 flex-col gap-0.5 rounded-2xl text-xs`}>
-            <NotebookPen className="size-5" aria-hidden /> Noter
-          </button>
-          {itineraire ? (
-            <a href={itineraire.google} target="_blank" rel="noopener noreferrer" className={`${classesBouton('fantome')} h-14 flex-col gap-0.5 rounded-2xl text-xs`}>
-              <Navigation className="size-5" aria-hidden /> Itinéraire
-            </a>
-          ) : (
-            <span />
-          )}
-        </div>
-        {itineraire && (
-          <a href={itineraire.waze} target="_blank" rel="noopener noreferrer" className="mt-2 block text-center text-xs font-bold text-primaire-texte">
-            Ouvrir dans Waze
-          </a>
-        )}
-
-        <div className="mt-4 grid grid-cols-2 gap-2 text-left">
-          <div className="rounded-2xl bg-surface-2 p-3">
-            <div className="text-xs font-semibold text-doux">Dernier contact</div>
-            <div className="mt-0.5 font-bold">{libelleDernierContact(piste.dernierContactAt ? new Date(piste.dernierContactAt) : null, maintenant)}</div>
-            {piste.tentatives > 0 && <div className="text-xs text-doux">{piste.tentatives} appel(s) sans réponse</div>}
-          </div>
-          <button type="button" onClick={() => setPlanifier(true)} className="presse flex flex-col items-start rounded-2xl bg-surface-2 p-3 text-left">
-            <span className="text-xs font-semibold text-doux">Prochaine relance</span>
-            <span className="mt-1">
-              <RelancePill couleur={couleur} relance={piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null} maintenant={maintenant} />
-            </span>
-            <span className="mt-2 flex items-center gap-1 text-xs font-bold text-primaire-texte">
-              <CalendarClock className="size-3.5" aria-hidden /> Planifier
-            </span>
-          </button>
-        </div>
+        <Entonnoir piste={piste} objectif={objectif} />
+        {piste.tentatives > 0 && <p className="mt-2 text-xs text-doux">{piste.tentatives} appel(s) sans réponse</p>}
+        <Link to={`/biens/${bien.id}`} className="mt-3 inline-block text-xs font-bold text-primaire-texte">
+          Fiche du bien (position, caractéristiques, autres dossiers) →
+        </Link>
       </Card>
 
       <ChoixCollaborateur valeur={piste.collaborateurId} changer={(id) => void pistes.modifier(piste.id, { collaborateurId: id })} parDefaut={piste.createdBy} />

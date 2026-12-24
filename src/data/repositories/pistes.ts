@@ -150,8 +150,7 @@ export class PisteRepository extends RepositoryBase<Piste> {
 
       const avecLien = !!s.sourceUrl
       const joignable = !!contactId && (!!tel || !!s.contactExistantId)
-      const relance = joignable ? maintenant : new Date(maintenant.getTime() + 14 * 86_400_000)
-      if (relance.getHours() < 9) relance.setHours(9, 0, 0, 0) // pas d'appel avant 9 h
+      const relance = relanceInitiale(s.objectif, joignable, maintenant)
       const veille = s.categorie === 'annonce' && (avecLien || s.source === 'affiche' || s.source === 'reperage')
 
       const piste = await this.creer(
@@ -230,4 +229,16 @@ export const pistes = new PisteRepository()
 export async function contactsAvecTelephone(tel: string, db: LinkimmoDB = dbDefaut) {
   const n = normaliserTelephone(tel)
   return n ? db.contacts.where('_telNorm').equals(n).toArray() : []
+}
+
+/**
+ * Première relance d'un repérage (V2) : jamais de dossier sans prochaine action.
+ * Numéro connu : appeler aujourd'hui. Sinon, maison à acheter : rechercher le propriétaire dans 3 jours ;
+ * mandat : s'en occuper dès demain. Sans objectif choisi (anciens écrans) : 14 jours, comme avant.
+ */
+export function relanceInitiale(objectif: SaisieTerrain['objectif'], joignable: boolean, maintenant: Date): Date {
+  const jours = joignable ? 0 : objectif === 'achat' ? 3 : objectif === 'mandat' ? 1 : 14
+  const relance = new Date(maintenant.getTime() + jours * 86_400_000)
+  if (relance.getHours() < 9) relance.setHours(9, 0, 0, 0) // pas d'appel avant 9 h
+  return relance
 }

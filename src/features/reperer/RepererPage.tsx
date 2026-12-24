@@ -1,14 +1,13 @@
-import { AlertTriangle, Camera, Check, ImagePlus, LocateFixed, Loader2, MapPin, X } from 'lucide-react'
-import { useActivite } from '@/app/activite'
-import { objectifParDefaut, type Objectif } from '@/domain/achat'
+import { AlertTriangle, CalendarClock, Camera, Check, ChevronDown, ImagePlus, KeyRound, LocateFixed, Loader2, MapPin, Mic, Plus, Wallet, X } from 'lucide-react'
+import type { Objectif } from '@/domain/achat'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { classesBouton } from '@/components/ui/Bouton'
 import { Card, SectionTitle } from '@/components/ui/Card'
-import { Champ, Puce, Saisie, Zone } from '@/components/ui/Champ'
+import { Puce, Saisie, Zone } from '@/components/ui/Champ'
 import { biens } from '@/data/repositories/biens'
 import type { PhotoCompressee } from '@/data/repositories/photos'
-import { contactsAvecTelephone, pistes, type SaisieTerrain } from '@/data/repositories/pistes'
+import { contactsAvecTelephone, pistes, relanceInitiale, type SaisieTerrain } from '@/data/repositories/pistes'
 import type { Adresse, Bien, Contact, Piste, SourceContact } from '@/data/types'
 import { cpPourLocalite, localitesPourCp } from '@/domain/adresse'
 import { normaliserUrl } from '@/domain/liens'
@@ -53,13 +52,54 @@ type EtatGps = { etat: 'recherche' } | { etat: 'ok'; position: Position } | { et
 const adresseVide = (): Adresse => ({ rue: '', numero: '', boite: '', cp: '', ville: '' })
 const adresseRemplie = (a: Adresse) => Object.values(a).some((v) => v.trim())
 
+const ACTIVITES: Record<Objectif, { titre: string; detail: string; icone: typeof Wallet; fond: string; doux: string }> = {
+  achat: { titre: 'Maison à acheter', detail: 'Pour vous : rechercher le propriétaire, visiter, faire une offre', icone: Wallet, fond: 'bg-achat', doux: 'bg-achat-doux text-achat' },
+  mandat: { titre: 'Mandat potentiel', detail: 'Pour vendre : convaincre le propriétaire de vous confier la vente', icone: KeyRound, fond: 'bg-mandat', doux: 'bg-mandat-doux text-mandat' },
+}
+
+/** « dans 3 jours », « demain », « aujourd'hui » */
+function quand(date: Date, maintenant: Date): string {
+  const j = Math.round((new Date(date).setHours(0, 0, 0, 0) - new Date(maintenant).setHours(0, 0, 0, 0)) / 86_400_000)
+  return j <= 0 ? 'aujourd’hui' : j === 1 ? 'demain' : `dans ${j} jours`
+}
+
+/** Premier écran de « + Ajouter » : le seul choix à faire avant la photo. */
+function ChoixActivite({ choisir }: { choisir: (o: Objectif) => void }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-extrabold tracking-tight">Ajouter une maison</h1>
+        <Link to="/" className="grid size-11 place-items-center rounded-full bg-surface shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord" aria-label="Fermer">
+          <X className="size-5" />
+        </Link>
+      </div>
+      <p className="-mt-2 text-sm text-doux">Un choix, une photo, c’est enregistré. Tout le reste est facultatif.</p>
+      {(['achat', 'mandat'] as const).map((o) => {
+        const { titre, detail, icone: Icone, fond } = ACTIVITES[o]
+        return (
+          <button key={o} type="button" onClick={() => choisir(o)} className={`presse flex items-center gap-4 rounded-[24px] ${fond} p-5 text-left text-white shadow-carte`}>
+            <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/20">
+              <Icone className="size-7" aria-hidden />
+            </span>
+            <span>
+              <span className="block text-xl font-extrabold">{titre}</span>
+              <span className="mt-0.5 block text-sm text-white/85">{detail}</span>
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function RepererPage() {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
   const [categorie, setCategorie] = useState<CategoriePiste>('annonce')
   const [source, setSource] = useState<SourceContact | null>('affiche')
-  const activite = useActivite()
-  const [objectifChoisi, setObjectifChoisi] = useState<Objectif | null>(null)
-  const objectif = objectifChoisi ?? objectifParDefaut(categorie, activite)
+  const demande = params.get('objectif')
+  const [objectif, setObjectif] = useState<Objectif | null>(demande === 'achat' || demande === 'mandat' ? demande : null)
+  const [details, setDetails] = useState(false)
   const [photos, setPhotos] = useState<PhotoEnCours[]>([])
   const [telephone, setTelephone] = useState('')
   const [nom, setNom] = useState('')
@@ -148,14 +188,13 @@ export default function RepererPage() {
 
   const changerCategorie = (c: CategoriePiste) => {
     setCategorie(c)
-    setObjectifChoisi(null)
     setSource(SOURCES[c][0]!.code)
   }
 
   const photosPretes = photos.every((p) => p.compressee || p.erreur)
 
   const enregistrer = async () => {
-    if (enregistrement) return
+    if (enregistrement || !objectif) return
     setErreur(null)
     setEnregistrement(true)
     try {
@@ -187,99 +226,181 @@ export default function RepererPage() {
   }
 
   const localites = localitesPourCp(adresse.cp)
+  const maintenant = new Date()
+  const joignable = !!contactExistant || !!normaliserTelephone(telephone)
+  const relance = relanceInitiale(objectif ?? undefined, joignable, maintenant)
+  const actionProposee = joignable ? 'Appeler' : objectif === 'achat' ? 'Rechercher le propriétaire' : 'Trouver le numéro et appeler'
+
+  if (!objectif) return <ChoixActivite choisir={setObjectif} />
+  const act = ACTIVITES[objectif]
 
   return (
     <div className="flex flex-col gap-4 pb-28">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold tracking-tight">Ajouter une maison</h1>
-        <Link to="/" className="grid size-11 place-items-center rounded-full bg-surface shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord" aria-label="Fermer">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold tracking-tight">{act.titre}</h1>
+          <button type="button" onClick={() => setObjectif(objectif === 'achat' ? 'mandat' : 'achat')} className="text-xs font-bold text-doux underline">
+            Changer pour « {ACTIVITES[objectif === 'achat' ? 'mandat' : 'achat'].titre} »
+          </button>
+        </div>
+        <Link to="/" className="grid size-11 shrink-0 place-items-center rounded-full bg-surface shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord" aria-label="Fermer">
           <X className="size-5" />
         </Link>
       </div>
 
-      {/* Photos */}
-      <div className="grid grid-cols-2 gap-2">
-        <button type="button" onClick={() => appareil.current?.click()} className={`${classesBouton('primaire', 'lg')} h-16`}>
-          <Camera className="size-6" aria-hidden /> Photos
-        </button>
-        <button type="button" onClick={() => galerie.current?.click()} className={`${classesBouton('secondaire', 'lg')} h-16`}>
-          <ImagePlus className="size-6" aria-hidden /> Galerie
-        </button>
-      </div>
-      <input ref={appareil} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => void ajouterPhotos(e.target.files).then(() => (e.target.value = ''))} />
-      <input ref={galerie} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void ajouterPhotos(e.target.files).then(() => (e.target.value = ''))} />
-      {photos.length > 0 && (
+      {/* Photo : le geste principal */}
+      {photos.length === 0 ? (
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => appareil.current?.click()}
+            className={`presse flex h-52 flex-col items-center justify-center gap-3 rounded-[24px] ${act.fond} text-white shadow-carte`}
+          >
+            <span className="grid size-16 place-items-center rounded-full bg-white/20">
+              <Camera className="size-8" aria-hidden />
+            </span>
+            <span className="text-lg font-extrabold">Prendre une photo</span>
+          </button>
+          <button type="button" onClick={() => galerie.current?.click()} className={`${classesBouton('fantome')} h-11 text-sm`}>
+            <ImagePlus className="size-4" aria-hidden /> Choisir dans la galerie
+          </button>
+        </div>
+      ) : (
         <div className="sans-barre -mx-4 flex gap-2 overflow-x-auto px-4">
-          {photos.map((p) => (
+          {photos.map((p, i) => (
             <div key={p.cle} className="relative shrink-0">
-              <img src={p.apercu} alt="" className="size-24 rounded-2xl object-cover" />
+              <img src={p.apercu} alt="" className={`${i === 0 ? 'h-44 w-60' : 'h-44 w-32'} rounded-2xl object-cover`} />
               {!p.compressee && !p.erreur && (
                 <span className="absolute inset-0 grid place-items-center rounded-2xl bg-black/35 text-white">
                   <Loader2 className="size-6 animate-spin" aria-label="Compression" />
                 </span>
               )}
               {p.erreur && <span className="absolute inset-x-1 bottom-1 rounded-lg bg-suivi-rouge px-1 text-center text-[10px] font-bold text-white">Illisible</span>}
-              <button type="button" onClick={() => retirerPhoto(p.cle)} className="absolute -right-1 -top-1 grid size-7 place-items-center rounded-full bg-texte text-surface shadow" aria-label="Retirer la photo">
+              <button type="button" onClick={() => retirerPhoto(p.cle)} className="absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-full bg-black/60 text-white" aria-label="Retirer la photo">
                 <X className="size-4" />
               </button>
             </div>
           ))}
+          <button type="button" onClick={() => appareil.current?.click()} className="presse grid h-44 w-24 shrink-0 place-items-center rounded-2xl bg-surface text-doux ring-1 ring-bord" aria-label="Ajouter une photo">
+            <Plus className="size-7" />
+          </button>
+        </div>
+      )}
+      <input ref={appareil} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => void ajouterPhotos(e.target.files).then(() => (e.target.value = ''))} />
+      <input ref={galerie} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void ajouterPhotos(e.target.files).then(() => (e.target.value = ''))} />
+
+      {/* Position : trouvée toute seule */}
+      <div className="flex items-center gap-3 rounded-2xl bg-surface p-3 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord">
+        <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${gps.etat === 'erreur' ? 'bg-suivi-rouge/10 text-suivi-rouge' : act.doux}`}>
+          {gps.etat === 'recherche' ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <MapPin className="size-5" aria-hidden />}
+        </span>
+        <div className="min-w-0 flex-1 text-sm">
+          <div className="truncate font-bold">
+            {adresseRemplie(adresse) ? [adresse.rue, adresse.numero].filter(Boolean).join(' ') + (adresse.ville ? `, ${adresse.ville}` : '') : gps.etat === 'ok' ? 'Position enregistrée' : gps.etat === 'recherche' ? 'Recherche de la position…' : 'Position introuvable'}
+          </div>
+          <div className="truncate text-xs text-doux">
+            {gps.etat === 'ok' && `GPS ± ${Math.round(gps.position.precision)} m`}
+            {gps.etat === 'erreur' && gps.message}
+            {rechercheAdresse === 'en_cours' && ' · recherche de l’adresse…'}
+            {rechercheAdresse === 'plus_tard' && ' · adresse retrouvée au retour du réseau'}
+          </div>
+        </div>
+        <button type="button" onClick={localiser} className="grid size-10 place-items-center rounded-full text-doux hover:bg-surface-2" aria-label="Relocaliser">
+          <LocateFixed className="size-5" />
+        </button>
+      </div>
+
+      {bienDoublons.length > 0 && !bienExistant && (
+        <div role="alert" className="rounded-2xl bg-suivi-orange/10 p-3 text-sm ring-1 ring-suivi-orange/30">
+          <div className="flex items-center gap-2 font-bold text-suivi-orange">
+            <AlertTriangle className="size-4" aria-hidden /> Cette maison est peut-être déjà enregistrée
+          </div>
+          {bienDoublons.map(({ bien, raison, distance }) => (
+            <div key={bien.id} className="mt-2 flex items-center gap-2">
+              <span className="min-w-0 flex-1">
+                <strong>{adresseCourte(bien)}</strong>
+                <span className="text-doux"> · {raison === 'adresse' ? 'même adresse' : `à ${distance} m`}</span>
+              </span>
+              <button type="button" onClick={() => setBienExistant(bien)} className={`${classesBouton('primaire')} h-9 px-3 text-xs`}>
+                C’est la même
+              </button>
+            </div>
+          ))}
+          <p className="mt-2 text-xs text-doux">« C’est la même » ajoute ces photos et cette note au dossier existant.</p>
+        </div>
+      )}
+      {bienExistant && (
+        <div className="flex items-center gap-3 rounded-2xl bg-suivi-vert/10 p-3 text-sm">
+          <Check className="size-5 text-suivi-vert" aria-hidden />
+          <span className="flex-1">
+            Ajouté au dossier existant <strong>{adresseCourte(bienExistant)}</strong>
+          </span>
+          <button type="button" onClick={() => setBienExistant(null)} className="text-xs font-bold text-doux underline">
+            Annuler
+          </button>
         </div>
       )}
 
-      {/* Catégorie */}
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Catégorie">
+      {/* Catégorie : un appui */}
+      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="radiogroup" aria-label="Catégorie">
         {(
           [
-            ['annonce', 'Annonce / affiche', 'bg-annonce'],
-            ['maison_vide', 'Maison vide', 'bg-maison-vide'],
+            ['annonce', 'Annonce / affiche'],
+            ['maison_vide', 'Maison vide'],
           ] as const
-        ).map(([code, libelle, couleur]) => (
+        ).map(([code, libelle]) => (
           <button
             key={code}
             type="button"
             role="radio"
             aria-checked={categorie === code}
             onClick={() => changerCategorie(code)}
-            className={`presse flex h-14 items-center justify-center gap-2 rounded-2xl text-sm font-extrabold transition ${
-              categorie === code ? `${couleur} text-white shadow-carte` : 'bg-surface text-doux ring-1 ring-bord'
-            }`}
+            className={`h-10 rounded-xl text-[13px] font-bold transition ${categorie === code ? 'bg-surface text-texte shadow-carte' : 'text-doux'}`}
           >
-            {categorie === code && <Check className="size-4" aria-hidden />}
             {libelle}
           </button>
         ))}
       </div>
-      <div className="sans-barre -mx-4 flex gap-2 overflow-x-auto px-4">
-        {SOURCES[categorie].map((s) => (
-          <Puce key={s.code} actif={source === s.code} onClick={() => setSource(s.code)}>
-            {s.libelle}
-          </Puce>
-        ))}
+
+      {/* Note : la dictée du clavier suffit */}
+      <div className="rounded-2xl bg-surface p-3 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord">
+        <Zone rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Note (facultatif) : ce que vous avez remarqué…" aria-label="Note" />
+        <p className="mt-1.5 flex items-center gap-1.5 text-xs text-doux">
+          <Mic className="size-3.5" aria-hidden /> Pour dicter, touchez le micro du clavier.
+        </p>
       </div>
 
-      {activite === 'les_deux' && (
-        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="radiogroup" aria-label="Objectif">
-          {(
-            [
-              ['mandat', 'Obtenir le mandat'],
-              ['achat', 'Acheter le bien'],
-            ] as const
-          ).map(([code, libelle]) => (
-            <button
-              key={code}
-              type="button"
-              role="radio"
-              aria-checked={objectif === code}
-              onClick={() => setObjectifChoisi(code)}
-              className={`h-10 rounded-xl text-[13px] font-bold transition ${objectif === code ? 'bg-surface text-primaire-texte shadow-carte' : 'text-doux'}`}
-            >
-              {libelle}
-            </button>
+      <p className="flex items-center gap-2 rounded-2xl bg-nuit/5 px-3 py-2.5 text-sm dark:bg-white/5">
+        <CalendarClock className="size-4 shrink-0 text-nuit dark:text-white" aria-hidden />
+        <span>
+          Prochaine action proposée : <strong>{actionProposee}</strong> {quand(relance, maintenant)}
+        </span>
+      </p>
+
+      <button
+        type="button"
+        onClick={() => setDetails(!details)}
+        aria-expanded={details}
+        className="flex items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3 text-left shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord"
+      >
+        <span>
+          <span className="block text-sm font-bold">Plus de détails (facultatif)</span>
+          <span className="block text-xs text-doux">Téléphone, adresse exacte, lien de l’annonce, prix</span>
+        </span>
+        <ChevronDown className={`size-5 shrink-0 text-doux transition-transform ${details ? 'rotate-180' : ''}`} aria-hidden />
+      </button>
+
+      {details && (
+        <div className="sans-barre -mx-4 flex gap-2 overflow-x-auto px-4">
+          {SOURCES[categorie].map((s) => (
+            <Puce key={s.code} actif={source === s.code} onClick={() => setSource(s.code)}>
+              {s.libelle}
+            </Puce>
           ))}
         </div>
       )}
 
+      <div className={details ? 'contents' : 'hidden'}>
       {/* Téléphone */}
       <Card>
         <SectionTitle>{categorie === 'annonce' ? 'Numéro lu sur l’affiche ou l’annonce' : 'Propriétaire (si connu)'}</SectionTitle>
@@ -385,36 +506,6 @@ export default function RepererPage() {
             }}
           />
         </div>
-        {bienDoublons.length > 0 && !bienExistant && (
-          <div role="alert" className="mt-3 rounded-2xl bg-suivi-orange/10 p-3 text-sm ring-1 ring-suivi-orange/30">
-            <div className="flex items-center gap-2 font-bold text-suivi-orange">
-              <AlertTriangle className="size-4" aria-hidden /> Ce bien est peut-être déjà repéré
-            </div>
-            {bienDoublons.map(({ bien, raison, distance }) => (
-              <div key={bien.id} className="mt-2 flex items-center gap-2">
-                <span className="min-w-0 flex-1">
-                  <strong>{adresseCourte(bien)}</strong>
-                  <span className="text-doux"> · {raison === 'adresse' ? 'même adresse' : `à ${distance} m`}</span>
-                </span>
-                <button type="button" onClick={() => setBienExistant(bien)} className={`${classesBouton('primaire')} h-9 px-3 text-xs`}>
-                  C’est le même
-                </button>
-              </div>
-            ))}
-            <p className="mt-2 text-xs text-doux">« C’est le même » ajoute ce repérage au bien existant (photos et historique regroupés).</p>
-          </div>
-        )}
-        {bienExistant && (
-          <div className="mt-3 flex items-center gap-3 rounded-2xl bg-suivi-vert/10 p-3 text-sm">
-            <Check className="size-5 text-suivi-vert" aria-hidden />
-            <span className="flex-1">
-              Ajouté au bien existant <strong>{adresseCourte(bienExistant)}</strong>
-            </span>
-            <button type="button" onClick={() => setBienExistant(null)} className="text-xs font-bold text-doux underline">
-              Annuler
-            </button>
-          </div>
-        )}
       </Card>
 
       {/* Annonce */}
@@ -452,17 +543,14 @@ export default function RepererPage() {
         </Card>
       )}
 
-      <Card>
-        <Champ libelle="Note (facultatif)">
-          <Zone rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ce que vous avez remarqué…" />
-        </Champ>
-      </Card>
+      </div>
 
       {erreur && <p className="rounded-2xl bg-suivi-rouge/10 p-3 text-sm font-semibold text-suivi-rouge">{erreur}</p>}
 
       <div className="fixed inset-x-0 bottom-0 z-30 bg-gradient-to-t from-fond via-fond/95 to-fond/0 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-6">
-        <button type="button" disabled={enregistrement || !photosPretes} onClick={enregistrer} className={`${classesBouton('primaire', 'lg')} mx-auto w-full max-w-5xl`}>
-          {!photosPretes ? 'Préparation des photos…' : enregistrement ? 'Enregistrement…' : 'Enregistrer le repérage'}
+        <button type="button" disabled={enregistrement || !photosPretes} onClick={enregistrer} className={`${classesBouton('primaire', 'lg')} mx-auto flex w-full max-w-5xl`}>
+          <Check className="size-5" aria-hidden />
+          {!photosPretes ? 'Préparation des photos…' : enregistrement ? 'Enregistrement…' : 'Enregistrer'}
         </button>
       </div>
     </div>
