@@ -26,7 +26,7 @@ import {
   type Offre,
   type ResultatCalcul,
 } from '@/domain/achat'
-import { ajouterJours } from '@/domain/dates'
+import { ajouterJours, dateBe } from '@/domain/dates'
 import { communePour, dernierAnnuel, serie, typePourBien } from '@/domain/marche'
 import { euros, useMarche } from '@/features/marche/donnees'
 
@@ -287,8 +287,8 @@ export function Offres({ piste, bien }: { piste: Piste; bien: Bien }) {
               </span>
             </div>
             <div className="text-xs text-doux">
-              Le {new Date(o.date).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' })}
-              {o.valableJusquau && ` · valable jusqu’au ${new Date(`${o.valableJusquau}T12:00`).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' })}`}
+              Le {dateBe(new Date(o.date))}
+              {o.valableJusquau && ` · valable jusqu’au ${dateBe(new Date(`${o.valableJusquau}T12:00`))}`}
             </div>
             {o.note && <p className="mt-1">{o.note}</p>}
             {o.id === ouverte?.id && (
@@ -349,7 +349,7 @@ export function Offres({ piste, bien }: { piste: Piste; bien: Bien }) {
             await enregistrerOffres([...cloreOffresOuvertes(piste.offres ?? []), o])
             await noter(
               'offre_faite',
-              `Offre de ${euros(o.montant)}${o.valableJusquau ? `, valable jusqu’au ${new Date(`${o.valableJusquau}T12:00`).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' })}` : ''}${o.note ? ` — ${o.note}` : ''}`,
+              `Offre de ${euros(o.montant)}${o.valableJusquau ? `, valable jusqu’au ${dateBe(new Date(`${o.valableJusquau}T12:00`))}` : ''}${o.note ? ` — ${o.note}` : ''}`,
               relanceOffre(o, new Date()),
             )
             setForm(false)

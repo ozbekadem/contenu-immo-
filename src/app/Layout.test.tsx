@@ -37,12 +37,13 @@ describe('Mise en page', () => {
     expect(screen.queryByRole('tab', { name: /Portefeuille/ })).not.toBeInTheDocument()
   })
 
-  it("affiche l'accueil avec les compteurs de relances", () => {
+  it("affiche l'accueil avec les quatre compteurs cliquables", async () => {
     afficher()
-    expect(screen.getByRole('heading', { level: 1, name: /^(Bonjour|Bon après-midi|Bonsoir) !$/ })).toBeInTheDocument()
-    for (const libelle of ['En retard', "Aujourd'hui", 'Semaine', 'À jour']) {
-      expect(screen.getAllByText(libelle).length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { level: 1, name: /^(Bonjour|Bon après-midi|Bonsoir)( \S+)? !$/ })).toBeInTheDocument()
+    for (const libelle of ['Relances en retard', 'Relances du jour', 'Maisons à acheter', 'Mandats potentiels']) {
+      expect(await screen.findByText(libelle)).toBeInTheDocument()
     }
+    expect(screen.getByRole('link', { name: /Maisons à acheter/ })).toHaveAttribute('href', '/a-acheter')
   })
 
   it('masque les onglets en mode capture terrain', async () => {

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { objectifPiste, useActivite } from '@/app/activite'
 import type { Objectif } from '@/domain/achat'
-import { Briefcase, DoorOpen, List, LocateFixed, Route, Search, Signpost, X, type LucideIcon } from 'lucide-react'
+import { Briefcase, DoorOpen, Image as IconeImage, List, LocateFixed, Route, Search, Signpost, X, type LucideIcon } from 'lucide-react'
 import { useDeferredValue, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { classesBouton } from '@/components/ui/Bouton'
@@ -104,6 +104,22 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
   // Le portefeuille (anciens clients à recontacter) relève des mandats.
   const onglet: Onglet = objectif === 'achat' && ongletDemande === 'portefeuille' ? 'annonce' : ongletDemande
   const vueTournee = params.get('vue') === 'tournee'
+  // V2 : liste compacte ou grandes photos, choix mémorisé
+  const [grandes, setGrandes] = useState(() => {
+    try {
+      return localStorage.getItem('v2.vueListe') === 'photos'
+    } catch {
+      return false
+    }
+  })
+  const choisirVue = (photos: boolean) => {
+    setGrandes(photos)
+    try {
+      localStorage.setItem('v2.vueListe', photos ? 'photos' : 'compacte')
+    } catch {
+      /* préférence non mémorisée */
+    }
+  }
   const changerParams = (categorie: Onglet, tournee: boolean) =>
     setParams({ ...(categorie === 'annonce' ? {} : { categorie }), ...(tournee ? { vue: 'tournee' } : {}) }, { replace: true })
   const [filtre, setFiltre] = useState<Filtre>('actives')
@@ -133,7 +149,7 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
     if (jetons.length)
       r = r.filter((v) =>
         correspond(
-          construireIndex([v.titre, v.bien?.adresse?.cp, v.contact && nomAffiche(v.contact), v.piste.notes, v.piste.sourceUrl], v.contact?._telNorm ?? []),
+          construireIndex([v.titre, v.bien?.adresse?.cp, v.bien?.adresse?.ville, v.contact && nomAffiche(v.contact), v.piste.notes, v.piste.sourceUrl], v.contact?._telNorm ?? []),
           jetons,
           v.contact?._rechPhon ?? '',
         ),
@@ -141,6 +157,8 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
     const distance = (v: PisteVue) =>
       position && v.bien?.lat != null ? distanceMetres(position, { lat: v.bien.lat, lng: v.bien.lng! }) : Number.POSITIVE_INFINITY
     return [...r].sort((a, b) => {
+      // V2 : les dossiers épinglés restent en tête
+      if (!!a.piste.epingle !== !!b.piste.epingle) return a.piste.epingle ? -1 : 1
       if (tri === 'distance') return distance(a) - distance(b)
       if (tri === 'recent') return b.piste.createdAt.localeCompare(a.piste.createdAt)
       return (a.piste.prochaineRelanceAt ?? '9999').localeCompare(b.piste.prochaineRelanceAt ?? '9999')
@@ -192,7 +210,7 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
       ) : (
         <>
           {/* Entonnoir : Repéré → Appelé → RDV/Visite → Signé (masqué en tournée : la carte remonte) */}
-          <div className={`mt-4 ${vueTournee ? 'hidden' : 'grid'} ${etapes.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1.5 rounded-3xl bg-surface p-2 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord`}>
+          <div className={`mt-4 ${vueTournee || objectif ? 'hidden' : 'grid'} ${etapes.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1.5 rounded-3xl bg-surface p-2 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord`}>
             {etapes.map((s, i) => (
               <div key={s} className={`rounded-2xl px-1 py-2 text-center ${s === 'gagne' ? 'bg-suivi-vert/12 text-suivi-vert' : 'bg-surface-2'}`}>
                 <div className="text-xl font-extrabold tabular-nums">{compteParEtape(s)}</div>
@@ -204,18 +222,22 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
             ))}
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Affichage">
+          <div className="mt-4 grid grid-cols-3 gap-1 rounded-2xl bg-surface-2 p-1" role="tablist" aria-label="Affichage">
             {[
-              { tournee: false, libelle: 'Liste', icone: List },
-              { tournee: true, libelle: 'Tournée', icone: Route },
-            ].map(({ tournee, libelle, icone: Icone }) => (
+              { tournee: false, photos: false, libelle: 'Compacte', icone: List },
+              { tournee: false, photos: true, libelle: 'Photos', icone: IconeImage },
+              { tournee: true, photos: false, libelle: 'Tournée', icone: Route },
+            ].map(({ tournee, photos, libelle, icone: Icone }) => (
               <button
                 key={libelle}
                 type="button"
                 role="tab"
-                aria-selected={vueTournee === tournee}
-                onClick={() => changerParams(onglet, tournee)}
-                className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold transition ${vueTournee === tournee ? 'bg-surface text-primaire-texte shadow-carte' : 'text-doux'}`}
+                aria-selected={vueTournee === tournee && (tournee || grandes === photos)}
+                onClick={() => {
+                  if (!tournee) choisirVue(photos)
+                  changerParams(onglet, tournee)
+                }}
+                className={`flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold transition ${vueTournee === tournee && (tournee || grandes === photos) ? 'bg-surface text-primaire-texte shadow-carte' : 'text-doux'}`}
               >
                 <Icone className="size-4" aria-hidden /> {libelle}
               </button>
@@ -228,7 +250,7 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
               type="search"
               value={requete}
               onChange={(e) => setRequete(e.target.value)}
-              placeholder="Adresse, propriétaire, téléphone…"
+              placeholder="Adresse, commune, nom, téléphone…"
               aria-label="Rechercher une piste"
               className="h-12 w-full rounded-2xl bg-surface pl-11 pr-10 text-base shadow-carte outline-none ring-1 ring-bord/60 focus:ring-4 focus:ring-primaire/20 dark:shadow-none"
             />
@@ -273,9 +295,16 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
                   {deCategorie.length === 0 ? 'Touchez « + Ajouter » pour ajouter une affiche, une annonce ou une maison vide.' : 'Essayez un autre filtre.'}
                 </EmptyState>
               ) : (
-                <div className="overflow-hidden rounded-3xl bg-surface py-1 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord [&>div:not(:last-child)]:border-b [&>div:not(:last-child)]:border-bord/60">
+                <div
+                  className={
+                    grandes
+                      ? 'grid gap-3 sm:grid-cols-2'
+                      : 'overflow-hidden rounded-3xl bg-surface py-1 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord [&>div:not(:last-child)]:border-b [&>div:not(:last-child)]:border-bord/60'
+                  }
+                >
                   {resultats.map((v) => (
                     <PisteLigne
+                      grande={grandes}
                       key={v.piste.id}
                       vue={v}
                       maintenant={maintenant}

@@ -15,7 +15,7 @@ function Logo({ sombre = false, reduit = false }: { sombre?: boolean; reduit?: b
       <img src={logo} alt="" className="size-9 rounded-xl" />
       {!reduit && (
         <span className={`text-lg font-extrabold tracking-tight ${sombre ? 'text-white' : ''}`}>
-          Prospect<span className={sombre ? 'text-ambre' : 'text-primaire'}>’Immo</span>
+          Prospect<span className="text-primaire">’Immo</span>
         </span>
       )}
     </Link>
@@ -75,6 +75,8 @@ function Pastille() {
 export function Layout() {
   const { pathname } = useLocation()
   // Capture terrain et formulaires : pas d'onglets ni de bouton flottant (place pour le bouton « Enregistrer »).
+  // Fiche ouverte (dossier, bien, contact) : pas de bouton flottant, il masquerait le contenu.
+  const fiche = /^\/(pistes|biens|contacts)\/[^/]+$/.test(pathname)
   const pleinEcran = pathname.startsWith('/reperer') || pathname.startsWith('/session') || pathname === '/communication/nouvelle' || /\/(nouveau|modifier)$/.test(pathname)
 
   const [reduite, setReduite] = useState(lireBarreReduite)
@@ -111,7 +113,7 @@ export function Layout() {
             </button>
           </div>
         </div>
-        <BoutonAjouter reduit={reduite} className={`h-12 shrink-0 rounded-full bg-ambre text-[#3a2600] shadow-carte ${reduite ? 'w-12' : 'w-full'}`} />
+        <BoutonAjouter reduit={reduite} className={`h-12 shrink-0 rounded-full bg-primaire text-white shadow-carte ${reduite ? 'w-12' : 'w-full'}`} />
         <nav className="flex flex-col gap-1" aria-label="Navigation principale">
           {ONGLETS.map(({ chemin, libelle, icone: Icone }) => (
             <NavLink key={chemin} to={chemin} end={chemin === '/'} className={lienBarre(reduite)} title={reduite ? libelle : undefined}>
@@ -168,7 +170,7 @@ export function Layout() {
 
         {!pleinEcran && (
           <>
-            <BoutonAjouter className="fixed bottom-[calc(6.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-14 rounded-[22px] bg-primaire px-5 text-base text-white shadow-primaire lg:hidden" />
+            {!fiche && <BoutonAjouter className="fixed bottom-[calc(6.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-14 rounded-[22px] bg-primaire px-5 text-base text-white shadow-primaire lg:hidden" />}
 
             <nav
               aria-label="Onglets"

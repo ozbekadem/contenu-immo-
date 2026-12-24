@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Card } from '@/components/ui/Card'
 import { db } from '@/data/db'
-import { ajouterJours, debutJour } from '@/domain/dates'
+import { ajouterJours, debutJour, dateBe } from '@/domain/dates'
 import { aMaturite } from '@/domain/quotidien'
 import { chiffres, periode } from '@/domain/statistiques'
 import { useSuivables } from '@/features/aujourdhui/useSuivables'
@@ -107,7 +107,7 @@ export default function RevuePage() {
       {
         cle: 'sauvegarde',
         titre: 'Sauvegarde de la semaine',
-        detail: autres.sauvegarde ? `Dernière : ${new Date(autres.sauvegarde).toLocaleDateString('fr-BE')}. Téléchargez-en une et rangez-la dans votre Google Drive.` : 'Aucune sauvegarde téléchargée pour l’instant.',
+        detail: autres.sauvegarde ? `Dernière : ${dateBe(new Date(autres.sauvegarde))}. Téléchargez-en une et rangez-la dans votre Google Drive.` : 'Aucune sauvegarde téléchargée pour l’instant.',
         nombre: !autres.sauvegarde || Date.now() - new Date(autres.sauvegarde).getTime() > 6 * 86_400_000 ? 1 : 0,
         lien: '/import-export',
         action: 'Sauvegarder',

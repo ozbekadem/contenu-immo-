@@ -1,4 +1,4 @@
-import { ecartJours } from '@/domain/dates'
+import { ecartJours, dateBe } from '@/domain/dates'
 import type { Couleur } from '@/domain/relance'
 
 const STYLES: Record<Couleur, string> = {
@@ -9,7 +9,7 @@ const STYLES: Record<Couleur, string> = {
   gris: 'bg-surface-2 text-doux',
 }
 
-const FORMAT = new Intl.DateTimeFormat('fr-BE', { day: 'numeric', month: 'short' })
+const FORMAT = { format: (d: Date) => dateBe(d) }
 
 /** Texte court de l'étiquette : « Retard 3 j », « Aujourd'hui », « Demain », « 7 oct. », « À relancer ». */
 export function texteRelance(couleur: Couleur, relance: Date | null, maintenant: Date): string {

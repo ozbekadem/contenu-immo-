@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { Card } from '@/components/ui/Card'
 import type { Evenement } from '@/data/types'
 import { cleJour, grilleMois, VUES_AGENDA, type VueAgenda } from '@/domain/calendrier'
-import { ajouterMois } from '@/domain/dates'
+import { ajouterMois, dateBe } from '@/domain/dates'
 import { BoutonAppel, Visuel } from '@/features/aujourdhui/Sections'
 import type { Suivable } from '@/features/aujourdhui/useSuivables'
 import { HEURE, LigneEvenement } from './composants'
@@ -71,7 +71,7 @@ export function LigneRelance({ s, retard }: { s: Suivable; retard: boolean }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-bold">{s.titre}</span>
           <span className={`block text-xs font-semibold ${retard ? 'text-suivi-rouge' : 'text-doux'}`}>
-            Relance{retard ? ` prévue le ${new Date(s.prochaineRelanceAt!).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })}` : ''}
+            Relance{retard ? ` prévue le ${dateBe(new Date(s.prochaineRelanceAt!))}` : ''}
           </span>
         </span>
       </Link>

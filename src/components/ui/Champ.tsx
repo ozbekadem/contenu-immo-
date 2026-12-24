@@ -55,7 +55,7 @@ export function Puce({ actif, onClick, children }: { actif: boolean; onClick: ()
       aria-pressed={actif}
       onClick={onClick}
       className={`presse h-10 shrink-0 rounded-full px-4 text-sm font-semibold transition-colors ${
-        actif ? 'degrade text-white shadow-primaire' : 'bg-surface text-doux ring-1 ring-bord'
+        actif ? 'bg-nuit text-white' : 'bg-surface text-doux ring-1 ring-bord'
       }`}
     >
       {children}

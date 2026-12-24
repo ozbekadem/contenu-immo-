@@ -243,6 +243,8 @@ export interface Piste extends Enregistrement {
   apporteur?: { nom: string; commission: number | null } | null
   /** V2 : type de la prochaine action (Appeler, Vérifier l'annonce…). */
   prochaineAction?: TypeAction | null
+  /** V2 : dossier épinglé (toujours en tête des listes). */
+  epingle?: boolean
   /** V2 : clôture motivée (le dossier part aux archives, restaurable). */
   cloture?: { motif: MotifCloture; le: string } | null
   // Champs locaux calculés

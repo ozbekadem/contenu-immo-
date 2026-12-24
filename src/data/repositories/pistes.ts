@@ -202,11 +202,18 @@ export class PisteRepository extends RepositoryBase<Piste> {
     })
   }
 
-  /** V2 : rouvre un dossier clôturé, avec une relance demain (le blocage d'un contact reste à lever sur sa fiche). */
+  /** V2 : rouvre un dossier clôturé avec une nouvelle action et une relance demain, modifiables (le blocage d'un contact reste à lever sur sa fiche). */
   async rouvrir(id: string, maintenant: Date = new Date()): Promise<Piste> {
     const relance = new Date(maintenant.getTime() + 86_400_000)
     relance.setHours(9, 0, 0, 0)
-    return this.modifier(id, { statut: 'en_cours', cloture: null, archivedAt: null, prochaineRelanceAt: relance.toISOString() })
+    const p = await this.get(id)
+    return this.modifier(id, {
+      statut: 'en_cours',
+      cloture: null,
+      archivedAt: null,
+      prochaineRelanceAt: relance.toISOString(),
+      prochaineAction: p?.contactId ? 'appeler' : 'rechercher_proprio',
+    })
   }
 
   /** V2 : le bien a-t-il un dossier clôturé en « Ne plus contacter » ? */

@@ -3,12 +3,12 @@ import { useState } from 'react'
 import { classesBouton } from '@/components/ui/Bouton'
 import { Card, SectionTitle } from '@/components/ui/Card'
 import { Champ, Liste, Saisie } from '@/components/ui/Champ'
-import { ecartJours } from '@/domain/dates'
+import { ecartJours, dateBe } from '@/domain/dates'
 import { relanceAvecDateCle, rappelDateCle, TYPES_DATE_CLE, type DateCle, type TypeDateCle } from '@/domain/prospection'
 
 const dateLisible = (j: string) => {
   const [a, m, d] = j.split('-').map(Number)
-  return new Date(a!, m! - 1, d!).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' })
+  return dateBe(new Date(a!, m! - 1, d!))
 }
 
 /**
@@ -69,7 +69,7 @@ export function DatesCles({
                 <div className="text-xs text-doux">
                   {passee
                     ? 'date passée'
-                    : `dans ${jours} jour${jours > 1 ? 's' : ''} · rappel le ${rappelDateCle(dc, maintenant).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })}`}
+                    : `dans ${jours} jour${jours > 1 ? 's' : ''} · rappel le ${dateBe(rappelDateCle(dc, maintenant))}`}
                   {dc.note && ` · ${dc.note}`}
                 </div>
               </div>

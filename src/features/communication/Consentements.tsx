@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
 import { classesBouton } from '@/components/ui/Bouton'
@@ -14,7 +15,7 @@ const TEINTE: Record<EtatConsentement, string> = {
   retire: 'bg-suivi-rouge/10 text-suivi-rouge',
 }
 const aujourdhui = () => new Date().toISOString().slice(0, 10)
-const dateLisible = (j: string) => new Date(`${j}T12:00:00`).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateLisible = (j: string) => dateBe(new Date(`${j}T12:00:00`))
 
 function Formulaire({ contact, canal, fermer }: { contact: Contact; canal: CanalMessage; fermer: () => void }) {
   const actuel = contact.consentements?.[canal]

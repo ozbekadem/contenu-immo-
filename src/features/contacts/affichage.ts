@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import type { Contact } from '@/data/types'
 import { formaterTelephone } from '@/domain/telephone'
 import { STATUTS_CONTACT } from '@/data/types'
@@ -54,5 +55,5 @@ export function libelleStatut(code: string): string {
 export function dateNaissanceLisible(iso: string | null): string | null {
   if (!iso) return null
   const d = new Date(`${iso}T12:00:00`)
-  return new Intl.DateTimeFormat('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' }).format(d)
+  return dateBe(d)
 }

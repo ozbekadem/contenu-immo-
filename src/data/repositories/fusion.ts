@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { fusionnerDonnees } from '@/domain/fusion'
 import { db as dbDefaut, type LinkimmoDB } from '../db'
 import { EnvoiRepository } from './communication'
@@ -33,7 +34,7 @@ export async function fusionnerContacts(gardeId: string, autreId: string, db: Li
     for (const e of await db.envois.where('contactId').equals(autreId).toArray()) await repos.envois.modifier(e.id, { contactId: gardeId })
     for (const d of await db.piecesJointes.where('[entite+entiteId]').equals(['contacts', autreId]).toArray()) await repos.pieces.modifier(d.id, { entiteId: gardeId })
     const nom = [garde.prenom, garde.nom].filter(Boolean).join(' ') || 'une autre fiche'
-    await contacts.modifier(autreId, { notes: [autre.notes.trim(), `Fiche fusionnée avec ${nom} le ${new Date().toLocaleDateString('fr-BE')}.`].filter(Boolean).join('\n\n') })
+    await contacts.modifier(autreId, { notes: [autre.notes.trim(), `Fiche fusionnée avec ${nom} le ${dateBe(new Date())}.`].filter(Boolean).join('\n\n') })
     await contacts.archiver(autreId)
   })
 }

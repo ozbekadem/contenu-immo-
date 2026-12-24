@@ -26,7 +26,7 @@ import { PisteLigne } from '@/features/prospection/PisteLigne'
 import { usePistes } from '@/features/prospection/usePistes'
 import { RelanceChoix } from '@/components/RelanceChoix'
 import { Feuille } from '@/components/ui/Feuille'
-import { ecartJours } from '@/domain/dates'
+import { ecartJours, dateBe } from '@/domain/dates'
 import { TemperatureBadge } from '@/components/ui/Badges'
 import { Card, SectionTitle } from '@/components/ui/Card'
 import { Avatar } from '@/components/ui/Avatar'
@@ -137,7 +137,7 @@ function Identite({ contact }: { contact: Contact }) {
                 <ul className="mt-1 space-y-1 text-xs text-doux">
                   {contact.anciennesAdresses.map((a, i) => (
                     <li key={i}>
-                      {adresseLisible(a)} — jusqu’au {new Date(a.jusquau).toLocaleDateString('fr-BE')}
+                      {adresseLisible(a)} — jusqu’au {dateBe(new Date(a.jusquau))}
                     </li>
                   ))}
                 </ul>
@@ -208,7 +208,7 @@ function valeurLisible(v: unknown): string {
     return v.map((x) => (typeof x === 'object' && x ? ('numero' in x ? String(x.numero) : adresseLisible(x as Adresse)) : String(x))).join(', ')
   }
   if (typeof v === 'object') return adresseLisible(v as Adresse)
-  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)) return new Date(v).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short', year: 'numeric' })
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v)) return dateBe(new Date(v))
   return String(v)
 }
 
@@ -322,7 +322,7 @@ function Historique({ contact }: { contact: Contact }) {
                   {i.commentaire && <p className="mt-1 whitespace-pre-wrap text-sm">{i.commentaire}</p>}
                   {i.relanceAt && (
                     <p className="mt-1 text-xs font-semibold text-doux">
-                      → relance le {new Date(i.relanceAt).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' })}
+                      → relance le {dateBe(new Date(i.relanceAt))}
                     </p>
                   )}
                 </div>

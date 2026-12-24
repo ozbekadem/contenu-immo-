@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { objectifPiste, useActivite } from '@/app/activite'
 import { ChevronLeft, ChevronRight, CircleCheck, History, Mail, MessageCircle, Pencil, Phone, SkipForward, Sparkles, X } from 'lucide-react'
@@ -47,7 +48,7 @@ function ecrireSauvegarde(s: Sauvegarde): void {
   }
 }
 
-const dateCourte = new Intl.DateTimeFormat('fr-BE', { day: 'numeric', month: 'short' })
+const dateCourte = { format: (d: Date) => dateBe(d) }
 
 function Historique({ s }: { s: Suivable }) {
   const liste = useLiveQuery(

@@ -1,5 +1,6 @@
 import { lazy } from 'react'
 import { createBrowserRouter, createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
+import AccueilPage from '@/features/accueil/AccueilPage'
 import AujourdhuiPage from '@/features/aujourdhui/AujourdhuiPage'
 import { ConnexionPage, NouveauMotDePassePage } from '@/features/auth/ConnexionPage'
 import { AuthProvider, useAuth } from './auth'
@@ -38,7 +39,8 @@ export const routes: RouteObject[] = [
   {
     element: <Layout />,
     children: [
-      { index: true, element: <AujourdhuiPage /> },
+      { index: true, element: <AccueilPage /> },
+      { path: 'suggestions', element: <AujourdhuiPage /> },
       { path: 'prospection', element: <ProspectionPage /> },
       { path: 'a-acheter', element: <ProspectionPage objectif="achat" /> },
       { path: 'mandats', element: <ProspectionPage objectif="mandat" /> },
@@ -67,7 +69,7 @@ export const routes: RouteObject[] = [
       { path: 'installer', element: <InstallerPage /> },
       { path: 'parametres', element: <ParametresPage /> },
       { path: 'aide', element: <AidePage /> },
-      { path: '*', element: <AujourdhuiPage /> },
+      { path: '*', element: <AccueilPage /> },
     ],
   },
 ]

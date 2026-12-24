@@ -2,8 +2,8 @@ import type { ComponentType, ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Link } from 'react-router'
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-3xl bg-surface p-4 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord ${className}`}>{children}</section>
+export function Card({ children, className = '', id }: { children: ReactNode; className?: string; id?: string }) {
+  return <section id={id} className={`rounded-3xl bg-surface p-4 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord ${className}`}>{children}</section>
 }
 
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {

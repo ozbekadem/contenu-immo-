@@ -42,3 +42,11 @@ export function depuisDateLocale(jour: string, heure = 9): string | null {
   if (!m) return null
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), heure).toISOString()
 }
+
+/** Date belge JJ/MM/AAAA (V2 : partout dans l'application). */
+export function dateBe(d: Date | string | number | null | undefined): string {
+  if (d == null || d === '') return ''
+  const x = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : new Date(d)
+  if (Number.isNaN(x.getTime())) return ''
+  return `${String(x.getDate()).padStart(2, '0')}/${String(x.getMonth() + 1).padStart(2, '0')}/${x.getFullYear()}`
+}

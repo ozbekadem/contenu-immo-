@@ -1,4 +1,4 @@
-import { ajouterJours, ajouterMois, ecartJours } from './dates'
+import { ajouterJours, ajouterMois, ecartJours, dateBe } from './dates'
 
 export type Couleur = 'vert' | 'jaune' | 'orange' | 'rouge' | 'gris'
 export type Temperature = 'chaud' | 'tiede' | 'froid'
@@ -39,7 +39,11 @@ export const PARAMETRES_DEFAUT: Omit<ParametresCouleur, 'seuilRougeJours'> = {
 }
 
 export function parametresPour(categorie: Categorie, surcharge?: Partial<ParametresCouleur>): ParametresCouleur {
-  return { ...PARAMETRES_DEFAUT, seuilRougeJours: SEUILS_ROUGE_DEFAUT[categorie], ...surcharge }
+  return {
+    ...PARAMETRES_DEFAUT,
+    seuilRougeJours: SEUILS_ROUGE_DEFAUT[categorie],
+    ...surcharge,
+  }
 }
 
 /**
@@ -93,17 +97,14 @@ export function libelleDernierContact(date: Date | null | undefined, maintenant:
   return `il y a ${n} jours`
 }
 
-const FORMAT_DATE = new Intl.DateTimeFormat('fr-BE', { weekday: 'short', day: 'numeric', month: 'short' })
-const FORMAT_DATE_ANNEE = new Intl.DateTimeFormat('fr-BE', { day: 'numeric', month: 'short', year: 'numeric' })
-
-/** « aujourd'hui », « demain », « en retard de 3 jours », « mar. 7 oct. ». */
+/** « aujourd'hui », « demain », « en retard de 3 jours », « 07/10/2026 ». */
 export function libelleProchaineRelance(date: Date | null | undefined, maintenant: Date = new Date()): string {
   if (!date) return 'aucune'
   const n = ecartJours(maintenant, date)
   if (n < 0) return n === -1 ? 'en retard de 1 jour' : `en retard de ${-n} jours`
   if (n === 0) return "aujourd'hui"
   if (n === 1) return 'demain'
-  return date.getFullYear() === maintenant.getFullYear() ? FORMAT_DATE.format(date) : FORMAT_DATE_ANNEE.format(date)
+  return dateBe(date)
 }
 
 export type DelaiRelance = '1j' | '3j' | '1s' | '15j' | '1m' | '3m' | '6m'

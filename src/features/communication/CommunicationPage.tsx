@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronRight, Megaphone, Plus } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
@@ -41,7 +42,7 @@ function Campagnes() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-bold">{c.nom}</span>
                       <span className="block text-xs text-doux">
-                        {new Date(c.createdAt).toLocaleDateString('fr-BE')} · {CANAUX_MESSAGE.find((x) => x.code === c.canal)!.libelle} · {envoyes} envoyé{envoyes > 1 ? 's' : ''}
+                        {dateBe(new Date(c.createdAt))} · {CANAUX_MESSAGE.find((x) => x.code === c.canal)!.libelle} · {envoyes} envoyé{envoyes > 1 ? 's' : ''}
                         {restants ? `, ${restants} à envoyer` : ''}
                         {bloques ? `, ${bloques} bloqué${bloques > 1 ? 's' : ''} (RGPD)` : ''}
                       </span>

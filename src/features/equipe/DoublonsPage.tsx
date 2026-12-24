@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { useRetour } from '@/components/ui/BoutonRetour'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowLeft, CopyCheck, Merge } from 'lucide-react'
@@ -27,7 +28,7 @@ function Resume({ c, echanges, garder, choisi }: { c: Contact; echanges: number;
       <p className="mt-1 truncate text-xs text-doux">{c.telephones.map((t) => formaterTelephone(t.numero)).join(', ') || 'sans téléphone'}</p>
       <p className="truncate text-xs text-doux">{c.emails.join(', ') || 'sans email'}</p>
       <p className="mt-1 text-xs text-doux">
-        {echanges} échange{echanges > 1 ? 's' : ''} · créée le {new Date(c.createdAt).toLocaleDateString('fr-BE')}
+        {echanges} échange{echanges > 1 ? 's' : ''} · créée le {dateBe(new Date(c.createdAt))}
       </p>
     </button>
   )

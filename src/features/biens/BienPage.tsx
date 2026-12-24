@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { useRetour } from '@/components/ui/BoutonRetour'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Archive, ArchiveRestore, ArrowLeft, Building2, DoorOpen, Eye, MapPin, Navigation, Pencil, Plus, Signpost } from 'lucide-react'
@@ -428,7 +429,7 @@ export default function BienPage() {
         {bien.archivedAt ? 'Restaurer le bien' : 'Archiver le bien'}
       </button>
       <p className="-mt-2 flex items-center justify-center gap-1.5 text-center text-xs text-doux">
-        <Building2 className="size-3.5" aria-hidden /> Fiche créée le {new Date(bien.createdAt).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' })}
+        <Building2 className="size-3.5" aria-hidden /> Fiche créée le {dateBe(new Date(bien.createdAt))}
       </p>
 
       <Feuille titre="Adresse du bien" ouverte={adresseOuverte} fermer={() => setAdresseOuverte(false)}>

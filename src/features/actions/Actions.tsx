@@ -154,7 +154,8 @@ function SaisieResultat({
     // Relance proposée selon le résultat (demain pour « pas de réponse », +1 mois pour « rappeler »…)
     if (!relanceManuelle) {
       const defaut = RESULTATS[code].relanceParDefaut?.(new Date())
-      setRelance(defaut ? depuisDateLocale(versDateLocale(defaut.toISOString()), heureOuvrable(defaut)) : code === 'note' ? suivi.prochaineRelanceAt : null)
+      const repli = piste ? (suivi.prochaineRelanceAt ?? depuisDateLocale(versDateLocale(new Date(Date.now() + 3 * 86_400_000).toISOString()))) : null
+      setRelance(defaut ? depuisDateLocale(versDateLocale(defaut.toISOString()), heureOuvrable(defaut)) : code === 'note' ? (suivi.prochaineRelanceAt ?? repli) : repli)
     }
   }
 
@@ -271,6 +272,7 @@ function SaisieResultat({
             <CalendarClock className="size-4" aria-hidden /> {piste ? 'Quand' : 'Prochaine relance'}
           </div>
           <RelanceChoix
+            obligatoire={!!piste}
             valeur={relance}
             onChange={(iso) => {
               setRelance(iso)

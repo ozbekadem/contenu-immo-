@@ -1,7 +1,7 @@
 import { statutApres } from '@/domain/prospection'
 import { ACTION_SUGGEREE, appliquerResultat, RESULTATS, type CodeResultat, type TypeAction } from '@/domain/resultats'
 import { db as dbDefaut, type LinkimmoDB } from '../db'
-import type { Interaction, TypeInteraction } from '../types'
+import type { Interaction, MotifCloture, TypeInteraction } from '../types'
 import { RepositoryBase } from './base'
 import { ContactRepository } from './contacts'
 import { PisteRepository } from './pistes'
@@ -20,6 +20,19 @@ export interface SaisieResultat {
   quand?: Date
   /** V2 : type de la prochaine action choisie (sinon celle suggérée par le résultat). */
   action?: TypeAction | null
+}
+
+const CLOTURANTS: Partial<Record<CodeResultat, MotifCloture>> = {
+  mandat: 'mandat_signe',
+  accord: 'achete',
+  acte: 'achete',
+  ne_pas_rappeler: 'ne_plus_contacter',
+}
+
+function relanceDefaut(quand: Date): Date {
+  const d = new Date(quand.getTime() + 3 * 86_400_000)
+  d.setHours(9, 0, 0, 0)
+  return d
 }
 
 export class InteractionRepository extends RepositoryBase<Interaction> {
@@ -85,6 +98,9 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
           quand,
           s.relance,
         )
+        // V2 : un dossier actif a toujours une prochaine relance (3 jours par défaut si aucune n'est donnée).
+        const actif = !piste.archivedAt && !piste.cloture && !CLOTURANTS[s.resultat]
+        if (actif && !suivi.prochaineRelanceAt) suivi.prochaineRelanceAt = relanceDefaut(quand).toISOString()
         relanceFinale = suivi.prochaineRelanceAt
         if (s.resultat !== 'note')
           await this.pistes.modifier(piste.id, {
@@ -98,7 +114,7 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
             alerte: null,
             prochaineAction: suivi.prochaineRelanceAt ? (s.action ?? ACTION_SUGGEREE[s.resultat] ?? piste.prochaineAction ?? null) : null,
           })
-        else if (s.relance !== undefined || s.action !== undefined)
+        else if (s.relance !== undefined || s.action !== undefined || (actif && !piste.prochaineRelanceAt))
           await this.pistes.modifier(piste.id, {
             prochaineRelanceAt: suivi.prochaineRelanceAt,
             ...(s.action !== undefined ? { prochaineAction: s.action } : {}),
@@ -135,6 +151,13 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
         await this.contacts.modifier(contact.id, patch as never)
       }
 
+      // V2 : mandat signé, maison achetée ou « ne plus rappeler » clôturent le dossier (archives, restaurable).
+      const motif = piste ? CLOTURANTS[s.resultat] : undefined
+      if (piste && motif && !piste.cloture) {
+        await this.pistes.cloturer(piste.id, motif, quand)
+        relanceFinale = null
+      }
+
       return this.creer(
         {
           contactId: s.contactId,
@@ -149,6 +172,14 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
         { demo },
       )
     })
+  }
+
+  /** V2 : reporte la relance d'un dossier et le garde dans l'historique (« Relance reportée au JJ/MM/AAAA »). */
+  async reporter(pisteId: string, date: Date, action?: TypeAction | null, quand: Date = new Date()): Promise<Interaction> {
+    const piste = await this.pistes.get(pisteId)
+    if (!piste) throw new Error('Dossier introuvable')
+    const j = `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
+    return this.enregistrerResultat({ contactId: null, pisteId, type: 'note', resultat: 'note', commentaire: `Relance reportée au ${j}`, relance: date, quand, action })
   }
 }
 

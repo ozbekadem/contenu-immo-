@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Inbox, Link2, MapPin, Phone, UserPlus } from 'lucide-react'
 import { useState } from 'react'
@@ -54,7 +55,7 @@ function Ligne({ e }: { e: Evenement }) {
 
   return (
     <li className="px-4 py-3 [&:not(:last-child)]:border-b [&:not(:last-child)]:border-bord/60">
-      <p className="text-xs font-bold uppercase tracking-wide text-primaire-texte">{e.journee ? new Date(e.debut).toLocaleDateString('fr-BE') : QUAND.format(new Date(e.debut))}</p>
+      <p className="text-xs font-bold uppercase tracking-wide text-primaire-texte">{e.journee ? dateBe(new Date(e.debut)) : QUAND.format(new Date(e.debut))}</p>
       <p className="mt-0.5 text-[15px] font-bold leading-snug">{e.titre}</p>
       <div className="mt-1 flex flex-col gap-0.5 text-xs text-doux">
         {c.telephones.map((t) => (

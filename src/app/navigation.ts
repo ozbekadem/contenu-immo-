@@ -12,6 +12,7 @@ import {
   MessageSquareText,
   Settings,
   Smartphone,
+  Sparkles,
   Target,
   Users,
   Wallet,
@@ -37,6 +38,7 @@ export const ONGLETS: EntreeNav[] = [
 export const MODULES: (EntreeNav & { description: string })[] = [
   { chemin: '/prospection', libelle: 'Toutes les pistes', icone: Target, description: 'Annonces, maisons vides, portefeuille, tournée' },
   { chemin: '/contacts', libelle: 'Contacts', icone: Users, description: 'Propriétaires, clients, notaires' },
+  { chemin: '/suggestions', libelle: 'Suggestions du jour', icone: Sparkles, description: 'Qui appeler en premier, annonces à vérifier, anniversaires' },
   { chemin: '/biens', libelle: 'Biens', icone: Building2, description: 'Liste, carte, photos, documents' },
   { chemin: '/argumentaires', libelle: 'Argumentaires d’appel', icone: MessageSquareQuote, description: 'Phrases et réponses aux objections' },
   { chemin: '/marche', libelle: 'Marché local', icone: LineChart, description: 'Prix de vente réels par commune (Statbel)' },

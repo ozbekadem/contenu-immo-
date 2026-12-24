@@ -95,6 +95,34 @@ describe('Repérage terrain', () => {
     expect((await pistes.get(p.id))!.prochaineAction).toBe('courrier')
   })
 
+  it('V2 : un dossier actif garde toujours une relance ; « Aucune » est refusée', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ telephone: '0477 31 52 86', objectif: 'mandat' }), { maintenant })
+    await interactions.enregistrerResultat({ contactId: p.contactId, pisteId: p.id, type: 'appel', resultat: 'numero_errone', relance: null, quand: maintenant })
+    const q = (await pistes.get(p.id))!
+    expect(new Date(q.prochaineRelanceAt!)).toEqual(new Date(2026, 9, 3, 9, 0))
+    expect(q.archivedAt).toBeNull()
+  })
+
+  it('V2 : mandat signé et « ne plus rappeler » clôturent le dossier ; rouvrir redonne une action datée', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ telephone: '0477 31 52 86', objectif: 'mandat' }), { maintenant })
+    await interactions.enregistrerResultat({ contactId: p.contactId, pisteId: p.id, type: 'appel', resultat: 'mandat', quand: maintenant })
+    expect((await pistes.get(p.id))!).toMatchObject({ statut: 'gagne', cloture: { motif: 'mandat_signe' } })
+    const r = await pistes.rouvrir(p.id, maintenant)
+    expect(r).toMatchObject({ prochaineAction: 'appeler', cloture: null })
+    expect(r.prochaineRelanceAt).not.toBeNull()
+    await interactions.enregistrerResultat({ contactId: p.contactId, pisteId: p.id, type: 'appel', resultat: 'ne_pas_rappeler', quand: maintenant })
+    expect((await pistes.get(p.id))!.cloture?.motif).toBe('ne_plus_contacter')
+    expect((await contacts.get(p.contactId!))!.nePasContacter).toBe(true)
+  })
+
+  it('V2 : reporter garde une trace dans l’historique', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ objectif: 'achat' }), { maintenant })
+    await interactions.reporter(p.id, new Date(2026, 9, 15, 9), null, maintenant)
+    expect(new Date((await pistes.get(p.id))!.prochaineRelanceAt!)).toEqual(new Date(2026, 9, 15, 9))
+    const histo = await db.interactions.where('pisteId').equals(p.id).toArray()
+    expect(histo.map((i) => i.commentaire)).toContain('Relance reportée au 15/10/2026')
+  })
+
   it('repère le même bien par l’adresse ou à moins de 25 m', async () => {
     const p = await pistes.creerDepuisTerrain(saisie(), { maintenant })
     const parAdresse = await biens.similaires({ rue: 'R. de la Montagne', numero: '88', boite: '', cp: '6000', ville: '' }, null)

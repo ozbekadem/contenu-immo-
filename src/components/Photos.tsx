@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Camera, ChevronLeft, ChevronRight, ImageOff, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -67,7 +68,7 @@ export function Galerie({ liste }: { liste: Photo[] }) {
         <div className="fixed inset-0 z-[70] flex flex-col bg-black" role="dialog" aria-label="Photo">
           <div className="flex items-center justify-between p-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white">
             <span className="text-sm font-semibold">
-              {ouverte! + 1} / {liste.length} · {new Date(courante.prisLe).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' })}
+              {ouverte! + 1} / {liste.length} · {dateBe(new Date(courante.prisLe))}
             </span>
             <button type="button" onClick={() => setOuverte(null)} className="grid size-11 place-items-center rounded-full bg-white/15" aria-label="Fermer">
               <X className="size-5" />

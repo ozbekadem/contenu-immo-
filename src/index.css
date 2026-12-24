@@ -21,13 +21,13 @@
   --color-doux: var(--doux);
 
   /* Catégories de prospection */
-  --color-portefeuille: #2f6fde;
-  --color-annonce: #ff8a3d;
-  --color-maison-vide: #0e9aa7;
+  --color-portefeuille: #0f4c5c;
+  --color-annonce: #0f4c5c;
+  --color-maison-vide: #0f4c5c;
 
   /* V2 · les deux activités et la barre latérale (charte Corail) */
-  --color-achat: #1a9e8f;
-  --color-achat-doux: #e3f5f2;
+  --color-achat: #0f4c5c;
+  --color-achat-doux: #e6eff1;
   --color-mandat: #2f6fde;
   --color-mandat-doux: #e5edfd;
   --color-ambre: #ffb648;
@@ -94,13 +94,14 @@
 [data-palette='corail'] {
   --primaire: #f2553f;
   --primaire-2: #f2553f;
-  --primaire-doux: #ffede9;
-  --primaire-texte: #c2321f;
+  /* V2 : pétrole pour les liens et sélections, corail réservé aux actions (boutons pleins) */
+  --primaire-doux: #e6eff1;
+  --primaire-texte: #0f4c5c;
 }
 
 /* ——— Mode clair ——— */
 :root {
-  --fond: #f7f8fa;
+  --fond: #f6f7f9;
   --surface: #ffffff;
   --surface-2: #f0f2f5;
   --bord: #e6e8ee;

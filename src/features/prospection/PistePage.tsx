@@ -43,7 +43,7 @@ import { interactions } from '@/data/repositories/interactions'
 import { photos as depotPhotos } from '@/data/repositories/photos'
 import { pistes } from '@/data/repositories/pistes'
 import { SOURCES_CONTACT, type Contact, type MotifCloture, type Piste } from '@/data/types'
-import { ecartJours } from '@/domain/dates'
+import { ecartJours, dateBe } from '@/domain/dates'
 import { detecterSource } from '@/domain/liens'
 import type { Objectif } from '@/domain/achat'
 import { etapesPour, INDICES_INOCCUPATION, libelleEtape, prixLisible, scoreInoccupation } from '@/domain/prospection'
@@ -55,6 +55,7 @@ import { initiales, nomAffiche } from '@/features/contacts/affichage'
 import { objectifPiste, useActivite } from '@/app/activite'
 import { Apporteur, Calculette, ChoixObjectif, Offres } from './Achat'
 import { adresseCourte, couleurPiste, liensItineraire } from './affichage'
+import { BoutonEpingle } from './PisteLigne'
 
 function Entonnoir({ piste, objectif }: { piste: Piste; objectif: Objectif }) {
   if (piste.statut === 'perdu') return <p className="rounded-2xl bg-surface-2 p-3 text-center text-sm font-bold text-doux">Piste abandonnée</p>
@@ -178,7 +179,7 @@ function Annonce({ piste, maintenant }: { piste: Piste; maintenant: Date }) {
             const baisse = precedent && h.prix < precedent.prix
             return (
               <li key={h.date} className="flex items-center justify-between">
-                <span className="text-doux">{new Date(h.date).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                <span className="text-doux">{dateBe(new Date(h.date))}</span>
                 <span className={`flex items-center gap-1 font-bold ${baisse ? 'text-suivi-vert' : ''}`}>
                   {baisse && <TrendingDown className="size-4" aria-hidden />}
                   {prixLisible(h.prix)}
@@ -203,7 +204,7 @@ function Annonce({ piste, maintenant }: { piste: Piste; maintenant: Date }) {
             : piste.veilleProchaine
               ? aVerifier
                 ? 'À revérifier aujourd’hui'
-                : `Prochaine vérification le ${new Date(piste.veilleProchaine).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long' })}`
+                : `Prochaine vérification le ${dateBe(new Date(piste.veilleProchaine))}`
               : 'Pas de vérification programmée'}
         </div>
         {piste.veilleEtat === 'actif' && (
@@ -268,7 +269,7 @@ function HistoriquePiste({ piste }: { piste: Piste }) {
       <SectionTitle>Historique</SectionTitle>
       {liste.length === 0 ? (
         <p className="text-sm text-doux">
-          Repéré le {new Date(piste.createdAt).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' })}. Aucun échange pour l’instant.
+          Repéré le {dateBe(new Date(piste.createdAt))}. Aucun échange pour l’instant.
         </p>
       ) : (
         <ol className="flex flex-col gap-3">
@@ -339,7 +340,10 @@ export default function PistePage() {
         <button type="button" onClick={() => retour()} className="presse grid size-11 place-items-center rounded-full bg-surface shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord" aria-label="Retour">
           <ArrowLeft className="size-5" />
         </button>
-        <AjoutPhotos bienId={bien.id} pisteId={piste.id} demo={!!piste._demo} />
+        <div className="flex items-center gap-2">
+          <BoutonEpingle piste={piste} className="size-11 shadow-carte" />
+          <AjoutPhotos bienId={bien.id} pisteId={piste.id} demo={!!piste._demo} />
+        </div>
       </div>
 
       {state?.nouveau && (
@@ -389,12 +393,15 @@ export default function PistePage() {
                 ? 'Dossier clôturé'
                 : `${piste.prochaineAction ? `${LIBELLE_ACTION[piste.prochaineAction]} · ` : ''}${texteRelance(couleur, piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null, maintenant)}`}
             </div>
-            <div className="text-xs text-white/70">Dernier contact : {libelleDernierContact(piste.dernierContactAt ? new Date(piste.dernierContactAt) : null, maintenant)}</div>
+            <div className="text-xs text-white/70">
+              Dernier échange : {piste.dernierContactAt ? dateBe(piste.dernierContactAt) : 'aucun'}
+              {piste.tentatives > 0 && ` · ${piste.tentatives} tentative${piste.tentatives > 1 ? 's' : ''} sans réponse`}
+            </div>
           </div>
           {couleur === 'rouge' && <span className="shrink-0 rounded-full bg-suivi-rouge px-2.5 py-1 text-xs font-bold text-white">En retard</span>}
         </div>
         <div className={`mt-3 grid grid-cols-2 gap-2 ${piste.cloture ? 'hidden' : ''}`}>
-          <button type="button" onClick={() => noterEchange(contact?.id ?? null, piste.id)} className="presse flex h-11 items-center justify-center gap-2 rounded-full bg-ambre text-sm font-extrabold text-[#3a2600]">
+          <button type="button" onClick={() => noterEchange(contact?.id ?? null, piste.id)} className="presse flex h-11 items-center justify-center gap-2 rounded-full bg-primaire text-sm font-extrabold text-white">
             <Check className="size-4" aria-hidden /> C’est fait
           </button>
           <button type="button" onClick={() => setPlanifier(true)} className="presse flex h-11 items-center justify-center gap-2 rounded-full bg-white/12 text-sm font-bold text-white ring-1 ring-white/25">
@@ -407,7 +414,7 @@ export default function PistePage() {
         <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3 text-sm">
           <Archive className="size-5 shrink-0 text-doux" aria-hidden />
           <span className="flex-1">
-            Clôturé : <strong>{LIBELLE_CLOTURE[piste.cloture.motif]}</strong>, le {new Date(piste.cloture.le).toLocaleDateString('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' })}. Il est dans les archives.
+            Clôturé : <strong>{LIBELLE_CLOTURE[piste.cloture.motif]}</strong>, le {dateBe(new Date(piste.cloture.le))}. Il est dans les archives.
           </span>
           <button type="button" onClick={() => void pistes.rouvrir(piste.id)} className={`${classesBouton('secondaire')} h-9 shrink-0 px-3 text-xs`}>
             <ArchiveRestore className="size-4" aria-hidden /> Rouvrir
@@ -472,12 +479,12 @@ export default function PistePage() {
           </div>
         )}
         <Entonnoir piste={piste} objectif={objectif} />
-        {piste.tentatives > 0 && <p className="mt-2 text-xs text-doux">{piste.tentatives} appel(s) sans réponse</p>}
         <Link to={`/biens/${bien.id}`} className="mt-3 inline-block text-xs font-bold text-primaire-texte">
           Fiche du bien (position, caractéristiques, autres dossiers) →
         </Link>
       </Card>
 
+      <PiecesJointes entite="pistes" entiteId={piste.id} />
       <ChoixCollaborateur valeur={piste.collaborateurId} changer={(id) => void pistes.modifier(piste.id, { collaborateurId: id })} parDefaut={piste.createdBy} />
       <Proprietaire piste={piste} contact={contact} />
       {piste.categorie === 'annonce' && <Annonce piste={piste} maintenant={maintenant} />}
@@ -496,7 +503,6 @@ export default function PistePage() {
       )}
       <RendezVousFiche pre={{ contactId: piste.contactId, pisteId: piste.id, bienId: piste.bienId, type: objectif === 'achat' ? 'visite' : 'rdv' }} />
       <HistoriquePiste piste={piste} />
-      <PiecesJointes entite="pistes" entiteId={piste.id} />
 
       {piste.cloture ? null : piste.archivedAt ? (
         <button type="button" onClick={basculerArchive} className={`${classesBouton('fantome')} mt-2 w-full text-doux`}>
@@ -531,11 +537,13 @@ export default function PistePage() {
         </div>
       </Feuille>
 
-      <Feuille titre="Planifier une relance" ouverte={planifier} fermer={() => setPlanifier(false)}>
+      <Feuille titre="Reporter la relance" ouverte={planifier} fermer={() => setPlanifier(false)}>
         <RelanceChoix
+          obligatoire
           valeur={piste.prochaineRelanceAt}
           onChange={async (iso) => {
-            await pistes.modifier(piste.id, { prochaineRelanceAt: iso })
+            if (!iso) return
+            await interactions.reporter(piste.id, new Date(iso))
             setPlanifier(false)
           }}
         />

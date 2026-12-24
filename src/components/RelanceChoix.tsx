@@ -1,12 +1,14 @@
 import { CalendarX2 } from 'lucide-react'
 import { Saisie } from '@/components/ui/Champ'
-import { depuisDateLocale, versDateLocale } from '@/domain/dates'
+import { depuisDateLocale, versDateLocale, dateBe } from '@/domain/dates'
 import { dateRelance, DELAIS_RELANCE } from '@/domain/relance'
 
-const FORMAT = new Intl.DateTimeFormat('fr-BE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const JOUR = new Intl.DateTimeFormat('fr-BE', { weekday: 'long' })
+const FORMAT = { format: (d: Date) => `${JOUR.format(d)} ${dateBe(d)}` }
 
 /** Choix de la prochaine relance en un appui : +1 semaine, +1 mois, +3 mois, +6 mois ou date au choix. */
-export function RelanceChoix({ valeur, onChange }: { valeur: string | null; onChange: (iso: string | null) => void }) {
+/** `obligatoire` : dossier actif, pas d'option « Aucune ». */
+export function RelanceChoix({ valeur, onChange, obligatoire = false }: { valeur: string | null; onChange: (iso: string | null) => void; obligatoire?: boolean }) {
   const jour = versDateLocale(valeur)
   const aujourdhui = new Date()
   return (
@@ -34,10 +36,10 @@ export function RelanceChoix({ valeur, onChange }: { valeur: string | null; onCh
           aria-label="Date de relance"
           value={jour}
           min={versDateLocale(aujourdhui.toISOString())}
-          onChange={(e) => onChange(depuisDateLocale(e.target.value))}
+          onChange={(e) => (e.target.value || !obligatoire) && onChange(depuisDateLocale(e.target.value))}
           className="flex-1"
         />
-        {valeur && (
+        {valeur && !obligatoire && (
           <button type="button" onClick={() => onChange(null)} className="presse flex h-12 items-center gap-1.5 rounded-2xl bg-surface-2 px-3 text-sm font-semibold text-doux">
             <CalendarX2 className="size-4" aria-hidden /> Aucune
           </button>

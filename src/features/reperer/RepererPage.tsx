@@ -316,10 +316,21 @@ export default function RepererPage() {
             {rechercheAdresse === 'plus_tard' && ' · adresse retrouvée au retour du réseau'}
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setDetails(true)
+            setTimeout(() => document.getElementById('adresse-saisie')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+          }}
+          className="h-9 shrink-0 rounded-full bg-surface-2 px-3 text-xs font-bold text-texte"
+        >
+          {adresseRemplie(adresse) ? 'Corriger' : 'Saisir l’adresse'}
+        </button>
         <button type="button" onClick={localiser} className="grid size-10 place-items-center rounded-full text-doux hover:bg-surface-2" aria-label="Relocaliser">
           <LocateFixed className="size-5" />
         </button>
       </div>
+      {gps.etat === 'erreur' && <p className="-mt-2 text-xs text-doux">Pas de GPS ? Ce n’est pas grave : la maison est enregistrée quand même, l’adresse peut être ajoutée plus tard.</p>}
 
       {bienDoublons.length > 0 && !bienExistant && (
         <div role="alert" className="rounded-2xl bg-suivi-orange/10 p-3 text-sm ring-1 ring-suivi-orange/30">
@@ -453,7 +464,7 @@ export default function RepererPage() {
       </Card>
 
       {/* Adresse */}
-      <Card>
+      <Card id="adresse-saisie">
         <SectionTitle
           action={
             <button type="button" onClick={localiser} className={`${classesBouton('fantome')} h-9 px-3 text-xs`}>

@@ -77,7 +77,7 @@ describe('libellés', () => {
     expect(libelleProchaineRelance(jour(-3), maintenant)).toBe('en retard de 3 jours')
     expect(libelleProchaineRelance(jour(0), maintenant)).toBe("aujourd'hui")
     expect(libelleProchaineRelance(jour(1), maintenant)).toBe('demain')
-    expect(libelleProchaineRelance(jour(7), maintenant)).toMatch(/7 oct/)
+    expect(libelleProchaineRelance(jour(7), maintenant)).toBe('07/10/2026') // format belge JJ/MM/AAAA
   })
 })
 

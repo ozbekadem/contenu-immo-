@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ArrowDownRight, ArrowUpRight, ClipboardCheck, Copy, Minus, Table2, Users } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -191,7 +192,7 @@ export default function EquipePage() {
               <tbody>
                 {[...vue.semaines].reverse().map((s) => (
                   <tr key={s.debut.toISOString()} className="border-t border-bord/60">
-                    <td className="py-1">{s.debut.toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })}</td>
+                    <td className="py-1">{dateBe(s.debut)}</td>
                     <td className="py-1 text-right font-bold">{s.appels}</td>
                     <td className="py-1 text-right">{s.joints}</td>
                   </tr>

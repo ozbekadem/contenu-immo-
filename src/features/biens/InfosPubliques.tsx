@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { CheckCircle2, ExternalLink, Landmark, Loader2, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { classesBouton } from '@/components/ui/Bouton'
@@ -14,7 +15,7 @@ const POINT: Record<Niveau, string> = {
   alerte: 'bg-suivi-rouge',
 }
 
-const DATE = new Intl.DateTimeFormat('fr-BE', { day: 'numeric', month: 'long', year: 'numeric' })
+const DATE = { format: (d: Date) => dateBe(d) }
 const surface = (m2: number | null) => (m2 == null ? '–' : `${new Intl.NumberFormat('fr-BE').format(m2)}\u00a0m²`)
 const minuscule = (t: string) => (t ? t[0]!.toLowerCase() + t.slice(1) : t)
 

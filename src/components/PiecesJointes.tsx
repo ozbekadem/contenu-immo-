@@ -1,3 +1,4 @@
+import { dateBe } from '@/domain/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import {
   ClipboardPaste,
@@ -31,7 +32,7 @@ const ICONES: Record<TypeFichier | 'lien', { icone: LucideIcon; classe: string }
   lien: { icone: Link2, classe: 'bg-annonce/12 text-annonce' },
 }
 
-const dateCourte = (iso: string) => new Date(iso).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short', year: 'numeric' })
+const dateCourte = (iso: string) => dateBe(new Date(iso))
 
 async function ouvrir(p: PieceJointe, setErreur: (e: string | null) => void) {
   if (p.type === 'lien' && p.url) {
