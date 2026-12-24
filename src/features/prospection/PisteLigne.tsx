@@ -4,6 +4,7 @@ import { VignetteBien } from '@/components/Photos'
 import { RelancePill } from '@/components/ui/RelancePill'
 import { StatusDot } from '@/components/ui/StatusDot'
 import { SOURCES_CONTACT } from '@/data/types'
+import { ecartPrix, libelleDuree, opportunites } from '@/domain/annonces'
 import { ecartJours } from '@/domain/dates'
 import { distanceLisible, LIBELLE_STATUT, prixLisible } from '@/domain/prospection'
 import { ouvrirMenuContact } from '@/features/actions/actions'
@@ -13,7 +14,8 @@ import { nomAffiche } from '@/features/contacts/affichage'
 import type { PisteVue } from './usePistes'
 
 /** V2 : qui vend — particulier, agence ou notaire (d'après la source de l'annonce). */
-export function vendeur(piste: Pick<Piste, 'categorie' | 'source'>): string | null {
+export function vendeur(piste: Pick<Piste, 'categorie' | 'source'> & { annonceur?: Piste['annonceur'] }): string | null {
+  if (piste.annonceur?.type) return { particulier: 'Particulier', agence: 'Agence', notaire: 'Notaire' }[piste.annonceur.type]
   if (piste.source === 'autre_agence') return 'Agence'
   if (piste.source === 'notaire' || piste.source === 'biddit') return 'Notaire'
   return piste.categorie === 'annonce' ? 'Particulier' : null
@@ -39,12 +41,23 @@ export function PisteLigne({ vue, maintenant, distance, grande = false }: { vue:
   const { piste, bien, contact, couleur, titre } = vue
   const source = SOURCES_CONTACT.find((s) => s.code === piste.source)?.libelle.replace(/ \(.*\)/, '')
   const depuis = piste.enVenteDepuis ? ecartJours(new Date(piste.enVenteDepuis), maintenant) : null
+  // Étape 6 : indicateurs discrets (durée réelle ou durée de suivi, baisse de prix, retrait, agence)
+  const annonce = piste.categorie === 'annonce'
+  const opp = annonce ? opportunites(piste, maintenant) : null
+  const ecart = annonce ? ecartPrix(piste.historiquePrix, piste.prix) : null
+  const indicateurs = opp
+    ? [
+        opp.has('plus_90') ? libelleDuree(piste, maintenant) : null,
+        ecart && ecart.euros < 0 ? `Prix −${Math.abs(ecart.pourcent).toLocaleString('fr-BE')} %` : null,
+        opp.has('agence') && piste.veilleEtat === 'agence' ? 'Changement d’agence' : null,
+      ].filter(Boolean)
+    : []
   const qui = vendeur(piste)
   const details = [
     qui,
     contact ? nomAffiche(contact) : piste.categorie === 'maison_vide' ? 'propriétaire inconnu' : null,
     piste.prix ? prixLisible(piste.prix) : null,
-    depuis !== null && depuis > 0 ? `en vente depuis ${depuis} j` : qui ? null : source,
+    annonce && opp && !opp.has('plus_90') && depuis !== null && depuis > 0 ? `suivie depuis ${depuis} j` : annonce || qui ? null : source,
     piste.indices.length ? `${piste.indices.length} indice${piste.indices.length > 1 ? 's' : ''}` : null,
     distance != null ? distanceLisible(distance) : null,
   ].filter(Boolean)
@@ -58,12 +71,13 @@ export function PisteLigne({ vue, maintenant, distance, grande = false }: { vue:
           </span>
           {bien && <VignetteBien bienId={bien.id} className="relative h-44 w-full" />}
           <span className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/65 to-transparent" />
-          <span className="absolute inset-x-3 bottom-2 truncate text-lg font-extrabold text-white">{titre}</span>
+          <span className="absolute inset-x-3 bottom-2 line-clamp-2 text-lg font-extrabold leading-tight text-white">{titre}</span>
           {piste.prix ? <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-extrabold text-texte">{prixLisible(piste.prix)}</span> : null}
         </Link>
         <div className="flex items-center gap-2 p-3">
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13px] text-doux">{details.join(' · ') || LIBELLE_STATUT[piste.statut]}</div>
+            {indicateurs.length > 0 && <div className="truncate text-[12px] font-semibold text-primaire-texte">{indicateurs.join(' · ')}</div>}
             <div className="mt-1">
               <RelancePill couleur={couleur} relance={piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null} maintenant={maintenant} />
             </div>
@@ -83,7 +97,7 @@ export function PisteLigne({ vue, maintenant, distance, grande = false }: { vue:
       </div>
     )
   return (
-    <div className="flex items-center gap-2 py-2 pl-3 pr-2">
+    <div className="flex items-center gap-2 py-2.5 pl-3 pr-2">
       <Link to={`/pistes/${piste.id}`} className="flex min-w-0 flex-1 items-center gap-3 active:opacity-70">
         <span className="relative isolate size-14 shrink-0">
           {bien ? <VignetteBien bienId={bien.id} className="size-14 rounded-2xl" /> : null}
@@ -95,15 +109,19 @@ export function PisteLigne({ vue, maintenant, distance, grande = false }: { vue:
           </span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-bold">{titre}</span>
+          {/* Adresse sur deux lignes au besoin : toujours lisible sur smartphone */}
+          <span className="line-clamp-2 break-words text-[15px] font-bold leading-snug">{titre}</span>
           <span className="block truncate text-[13px] text-doux">{details.join(' · ')}</span>
-          {piste.alerte ? (
-            <span className="mt-0.5 inline-block rounded-full bg-suivi-rouge/12 px-2 py-0.5 text-[11px] font-bold text-suivi-rouge">{piste.alerte}</span>
-          ) : (
-            <span className="text-[11px] font-semibold text-doux">{LIBELLE_STATUT[piste.statut]}</span>
-          )}
+          {indicateurs.length > 0 && <span className="block truncate text-[12px] font-semibold text-primaire-texte">{indicateurs.join(' · ')}</span>}
+          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+            <RelancePill couleur={couleur} relance={piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null} maintenant={maintenant} />
+            {piste.alerte ? (
+              <span className="rounded-full bg-suivi-orange/12 px-2 py-0.5 text-[11px] font-bold text-texte">{piste.alerte}</span>
+            ) : (
+              <span className="text-[11px] font-semibold text-doux">{LIBELLE_STATUT[piste.statut]}</span>
+            )}
+          </span>
         </span>
-        <RelancePill couleur={couleur} relance={piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null} maintenant={maintenant} />
       </Link>
       <BoutonEpingle piste={piste} />
       {joignable ? (

@@ -464,6 +464,95 @@ async function creerSerie3(): Promise<void> {
       dernierContactAt: j(-18),
       temperature: 'tiede',
       prochaineRelanceAt: j(2),
+      annonceur: { type: 'particulier', nom: '', telephone: '', email: '' },
+      verifications: [
+        { date: j(-60), resultat: 'en_vente' },
+        { date: j(-12), resultat: 'prix', prix: 219000 },
+      ],
+      derniereVerification: j(-12),
+    })
+  }
+
+  // Étape 6 : annonces d'agence et de notaire suivies longtemps (opportunités de mandat)
+  {
+    const p = await pistes.creerDepuisTerrain(
+      {
+        categorie: 'annonce',
+        source: 'autre_agence',
+        telephone: '',
+        nomProprietaire: '',
+        adresse: { rue: 'Rue de la Station', numero: '87', boite: '', cp: '6031', ville: 'Monceau-sur-Sambre' },
+        position: { lat: 50.4153, lng: 4.3936, precision: 10 },
+        adresseAChercher: false,
+        typeBien: 'maison',
+        prix: 259000,
+        sourceUrl: 'https://www.immoweb.be/fr/annonce/maison/a-vendre/monceau-sur-sambre/6031/00000000',
+        indices: [],
+        notes: 'Annonce d’agence depuis des mois, photos de mauvaise qualité.',
+        photos: await avecPhoto('#b9c4c9', false),
+        objectif: 'mandat',
+      },
+      { demo: true, maintenant },
+    )
+    await pistes.modifier(p.id, {
+      historiquePrix: [
+        { date: j(-210), prix: 259000 },
+        { date: j(-120), prix: 249000 },
+        { date: j(-35), prix: 239000 },
+      ],
+      prix: 239000,
+      enVenteDepuis: j(-210),
+      miseEnVenteReelle: j(-300),
+      annonceur: { type: 'agence', nom: 'Immo Sambre', telephone: '071 00 00 00', email: '' },
+      source: 'autre_agence',
+      veilleEtat: 'agence',
+      verifications: [
+        { date: j(-180), resultat: 'en_vente' },
+        { date: j(-120), resultat: 'prix', prix: 249000 },
+        { date: j(-35), resultat: 'prix', prix: 239000 },
+        { date: j(-6), resultat: 'agence', agence: 'Immo Sambre' },
+      ],
+      derniereVerification: j(-6),
+      veilleProchaine: j(9),
+      prochaineAction: 'reexaminer',
+      prochaineRelanceAt: j(0),
+      alerte: 'Changement d’agence',
+    })
+  }
+  {
+    const p = await pistes.creerDepuisTerrain(
+      {
+        categorie: 'annonce',
+        source: 'notaire',
+        telephone: '',
+        nomProprietaire: '',
+        adresse: { rue: 'Rue Puissant', numero: '5', boite: '', cp: '6000', ville: 'Charleroi' },
+        position: { lat: 50.4098, lng: 4.4438, precision: 10 },
+        adresseAChercher: false,
+        typeBien: 'maison',
+        prix: 189000,
+        sourceUrl: 'https://www.notaire.be/immobilier/0000000',
+        indices: [],
+        notes: 'Vente notariale (succession).',
+        photos: await avecPhoto('#c7bba8', false),
+        objectif: 'mandat',
+      },
+      { demo: true, maintenant },
+    )
+    await pistes.modifier(p.id, {
+      historiquePrix: [{ date: j(-400), prix: 189000 }],
+      enVenteDepuis: j(-400),
+      annonceur: { type: 'notaire', nom: 'Étude Notaire fictive', telephone: '', email: '' },
+      veilleEtat: 'retiree',
+      verifications: [
+        { date: j(-300), resultat: 'en_vente' },
+        { date: j(-3), resultat: 'retiree' },
+      ],
+      derniereVerification: j(-3),
+      veilleProchaine: j(4),
+      prochaineAction: 'verifier_annonce',
+      prochaineRelanceAt: j(4),
+      alerte: 'Annonce retirée : vendue ou simplement retirée ?',
     })
   }
 

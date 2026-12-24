@@ -31,7 +31,7 @@ export type CodeResultat =
   | 'annonce_retiree'
 
 /** V2 : type de la prochaine action d'un dossier. */
-export type TypeAction = 'appeler' | 'verifier_annonce' | 'repasser' | 'rechercher_proprio' | 'courrier' | 'rdv' | 'relancer_offre' | 'autre'
+export type TypeAction = 'appeler' | 'verifier_annonce' | 'repasser' | 'rechercher_proprio' | 'courrier' | 'rdv' | 'relancer_offre' | 'reexaminer' | 'autre'
 
 export const TYPES_ACTION: { code: TypeAction; libelle: string }[] = [
   { code: 'appeler', libelle: 'Appeler' },
@@ -41,6 +41,7 @@ export const TYPES_ACTION: { code: TypeAction; libelle: string }[] = [
   { code: 'courrier', libelle: 'Envoyer un courrier' },
   { code: 'rdv', libelle: 'Organiser un rendez-vous' },
   { code: 'relancer_offre', libelle: 'Relancer une offre' },
+  { code: 'reexaminer', libelle: 'Réexaminer le dossier' },
   { code: 'autre', libelle: 'Autre' },
 ]
 export const LIBELLE_ACTION = Object.fromEntries(TYPES_ACTION.map((a) => [a.code, a.libelle])) as Record<TypeAction, string>

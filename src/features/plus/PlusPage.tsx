@@ -15,7 +15,7 @@ const TEINTES = [
 export default function PlusPage() {
   return (
     <>
-      <PageHeader titre="Outils" />
+      <PageHeader titre="Plus" />
       <ul className="overflow-hidden rounded-3xl bg-surface py-1 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord">
         {MODULES.map(({ chemin, libelle, description, icone: Icone }, i) => (
           <li key={chemin} className="relative after:absolute after:bottom-0 after:left-[72px] after:right-4 after:h-px after:bg-bord/70 last:after:hidden">

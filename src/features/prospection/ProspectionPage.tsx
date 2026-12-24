@@ -17,6 +17,7 @@ import { ContactLigne } from '@/features/contacts/ContactLigne'
 import { useContactsColores } from '@/features/contacts/useContacts'
 import { positionActuelle, type Position } from '@/services/geocodage'
 import { PisteLigne } from './PisteLigne'
+import { OPPORTUNITES, opportunites, type CodeOpportunite } from '@/domain/annonces'
 import { Tournee } from './Tournee'
 import { usePistes, type PisteVue } from './usePistes'
 
@@ -123,6 +124,8 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
   const changerParams = (categorie: Onglet, tournee: boolean) =>
     setParams({ ...(categorie === 'annonce' ? {} : { categorie }), ...(tournee ? { vue: 'tournee' } : {}) }, { replace: true })
   const [filtre, setFiltre] = useState<Filtre>('actives')
+  // Étape 6 : situations d'opportunité (annonces), cumulables, sans nouveau tableau de bord.
+  const [opps, setOpps] = useState<CodeOpportunite[]>([])
   const [tri, setTri] = useState<Tri>('relance')
   const [position, setPosition] = useState<Position | null>(null)
   const [erreurGps, setErreurGps] = useState<string | null>(null)
@@ -145,6 +148,10 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
 
   const resultats = useMemo(() => {
     let r = filtrer(deCategorie, filtre, maintenant)
+    if (opps.length && categorie === 'annonce') r = r.filter((v) => {
+      const o = opportunites(v.piste, maintenant)
+      return opps.every((c) => o.has(c))
+    })
     const jetons = preparerRequete(requeteDiff)
     if (jetons.length)
       r = r.filter((v) =>
@@ -163,7 +170,7 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
       if (tri === 'recent') return b.piste.createdAt.localeCompare(a.piste.createdAt)
       return (a.piste.prochaineRelanceAt ?? '9999').localeCompare(b.piste.prochaineRelanceAt ?? '9999')
     })
-  }, [deCategorie, filtre, maintenant, requeteDiff, tri, position])
+  }, [deCategorie, filtre, maintenant, requeteDiff, tri, position, opps, categorie])
 
   const autourDeMoi = async () => {
     setErreurGps(null)
@@ -267,6 +274,25 @@ export default function ProspectionPage({ objectif }: { objectif?: Objectif } = 
               </Puce>
             ))}
           </div>
+          {categorie === 'annonce' && objectif !== 'achat' && (
+            <div className="sans-barre -mx-4 mt-2 flex items-center gap-2 overflow-x-auto px-4" aria-label="Opportunités">
+              <span className="shrink-0 text-xs font-bold text-doux">Opportunités</span>
+              {OPPORTUNITES.map((o) => {
+                const actif = opps.includes(o.code)
+                return (
+                  <button
+                    key={o.code}
+                    type="button"
+                    aria-pressed={actif}
+                    onClick={() => setOpps((l) => (actif ? l.filter((c) => c !== o.code) : [...l, o.code]))}
+                    className={`presse h-8 shrink-0 rounded-full px-3 text-xs font-bold ${actif ? 'bg-primaire-doux text-primaire-texte ring-1 ring-primaire-texte/40' : 'text-doux ring-1 ring-bord'}`}
+                  >
+                    {o.libelle}
+                  </button>
+                )
+              })}
+            </div>
+          )}
           {!vueTournee && (
             <div className="mt-2 flex items-center justify-between gap-2">
               <select

@@ -25,9 +25,9 @@ describe('données de démonstration', () => {
     expect(liste.find((c) => c.nom === 'Renard')!.source).toBe('recommandation')
     // Pistes de prospection de démonstration
     const lesPistes = await db.pistes.toArray()
-    expect(lesPistes.map((p) => p.categorie).sort()).toEqual(['annonce', 'annonce', 'maison_vide', 'maison_vide'])
+    expect(lesPistes.map((p) => p.categorie).sort()).toEqual(['annonce', 'annonce', 'annonce', 'annonce', 'maison_vide', 'maison_vide'])
     expect(lesPistes.every((p) => p._demo)).toBe(true)
-    expect(lesPistes.filter((p) => !p.contactId)).toHaveLength(1) // propriétaire inconnu
+    expect(lesPistes.filter((p) => !p.contactId)).toHaveLength(3) // 2 annonces d'agence/notaire (étape 6) + propriétaire inconnu
     expect(await db.outbox.count()).toBe(0) // rien ne part au serveur
     // Étape 6 : anniversaire, signature d'il y a 2 ans, projet de vente
     expect(liste.find((c) => c.nom === 'Dupont')!.dateNaissance).toMatch(/^1971-/)

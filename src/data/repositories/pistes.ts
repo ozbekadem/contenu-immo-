@@ -1,3 +1,4 @@
+import { dateSuggeree, VERIF, type ResultatVerification, type Verification } from '@/domain/annonces'
 import { frequenceVeille, prochaineVeille, type CategoriePiste } from '@/domain/prospection'
 import { normaliserTelephone } from '@/domain/telephone'
 import { db as dbDefaut, type LinkimmoDB } from '../db'
@@ -10,6 +11,17 @@ import { ContactRepository, contactVide } from './contacts'
 import { PhotoRepository, type PhotoCompressee } from './photos'
 
 export type DonneesPiste = Donnees<Piste>
+
+/** Dossier actif : ni clôturé, ni archivé, ni gagné ou perdu. */
+export function estActive(p: { statut: Piste['statut']; archivedAt?: string | null; cloture?: Piste['cloture'] }): boolean {
+  return !p.archivedAt && !p.cloture && p.statut !== 'gagne' && p.statut !== 'perdu'
+}
+
+function relanceParDefaut(maintenant: Date): Date {
+  const d = new Date(maintenant.getTime() + 3 * 86_400_000)
+  d.setHours(9, 0, 0, 0)
+  return d
+}
 
 /** Tout ce qu'on saisit sur le terrain, en quelques secondes. Seule la catégorie est choisie d'office. */
 export interface SaisieTerrain {
@@ -76,6 +88,78 @@ export class PisteRepository extends RepositoryBase<Piste> {
 
   protected deriver(p: Piste): Piste {
     return deriverPiste(p)
+  }
+
+  /**
+   * V2 : garde-fou au niveau des données. Un dossier actif (ni clôturé, ni archivé, ni gagné/perdu)
+   * ne reste jamais sans prochaine action datée : si une modification efface la relance, on remet
+   * « Appeler » dans 3 jours à 9 h.
+   */
+  async modifier(id: string, patch: Partial<DonneesPiste>): Promise<Piste> {
+    if ('prochaineRelanceAt' in patch && !patch.prochaineRelanceAt) {
+      const actuelle = await this.db.pistes.get(id)
+      const suivante = { ...actuelle, ...patch } as Piste
+      if (actuelle && estActive(suivante)) {
+        patch = { ...patch, prochaineRelanceAt: relanceParDefaut(new Date()).toISOString(), prochaineAction: suivante.prochaineAction ?? 'appeler' }
+      }
+    }
+    return super.modifier(id, patch)
+  }
+
+  async creer(donnees: DonneesPiste, options: { demo?: boolean; journaliser?: boolean; id?: string } = {}): Promise<Piste> {
+    const d = estActive(donnees) && !donnees.prochaineRelanceAt
+      ? { ...donnees, prochaineRelanceAt: relanceParDefaut(new Date()).toISOString(), prochaineAction: donnees.prochaineAction ?? 'appeler' }
+      : donnees
+    return super.creer(d, options)
+  }
+
+  /**
+   * Étape 6 : vérification rapide d'une annonce (un appui), datée et gardée dans l'historique.
+   * - « Annonce retirée » ou « lien inaccessible » ne sont jamais traités comme « vendu » :
+   *   ils créent une action « Vérifier l'annonce ».
+   * - Une relance choisie à la main (appel, rendez-vous…) n'est jamais écrasée sans `remplacer: true` :
+   *   on note seulement la date de vérification suivante.
+   * - « Vendu confirmé » ne clôture pas d'office : l'écran propose ensuite la clôture.
+   */
+  async verifierAnnonce(
+    p: Piste,
+    v: { resultat: ResultatVerification; prix?: number | null; agence?: string; prochaine: Date | null; remplacer?: boolean },
+    maintenant: Date = new Date(),
+  ): Promise<{ piste: Piste; relanceConservee: boolean }> {
+    const def = VERIF[v.resultat]
+    const entree: Verification = { date: maintenant.toISOString(), resultat: v.resultat }
+    const patch: Partial<DonneesPiste> = { derniereVerification: maintenant.toISOString(), alerte: def.alerte }
+    const nouveauPrix = v.resultat === 'prix' && v.prix && v.prix !== p.prix ? v.prix : null
+    if (nouveauPrix) {
+      entree.prix = nouveauPrix
+      patch.prix = nouveauPrix
+      // Le prix d'origine est gardé : il devient le premier point de l'historique s'il n'y figurait pas.
+      const base = p.historiquePrix.length || p.prix == null ? p.historiquePrix : [{ date: p.enVenteDepuis ?? p.createdAt, prix: p.prix }]
+      patch.historiquePrix = [...base, { date: maintenant.toISOString(), prix: nouveauPrix }]
+      const ecart = p.prix != null ? nouveauPrix - p.prix : 0
+      patch.alerte = ecart < 0 ? `Prix baissé de ${new Intl.NumberFormat('fr-BE').format(-ecart)} €` : null
+    }
+    if (v.resultat === 'agence') {
+      const nom = v.agence?.trim()
+      if (nom) entree.agence = nom
+      patch.annonceur = { type: 'agence', nom: nom ?? '', telephone: '', email: '' }
+      patch.source = 'autre_agence'
+    }
+    patch.veilleEtat = (
+      { en_vente: 'actif', prix: 'actif', remise: 'actif', option: 'option', retiree: 'retiree', vendu: 'vendu', agence: 'agence', injoignable: 'injoignable' } as const
+    )[v.resultat]
+    patch.verifications = [...(p.verifications ?? []), entree]
+    patch.veilleProchaine = v.prochaine ? v.prochaine.toISOString() : null
+
+    // Relance du dossier : on ne touche pas à une relance manuelle encore à venir, sauf accord explicite.
+    const protegee = !!p.relanceManuelle && !!p.prochaineRelanceAt && p.prochaineAction !== 'verifier_annonce' && estActive(p)
+    const relanceConservee = protegee && !v.remplacer
+    if (!relanceConservee && v.prochaine) {
+      patch.prochaineRelanceAt = v.prochaine.toISOString()
+      patch.prochaineAction = def.action
+      patch.relanceManuelle = false
+    }
+    return { piste: await this.modifier(p.id, patch), relanceConservee }
   }
 
   /**
@@ -231,35 +315,21 @@ export class PisteRepository extends RepositoryBase<Piste> {
 
   // ─── Veille des annonces et des affiches ──────────────────────────────────
   async veilleToujoursLa(p: Piste, maintenant = new Date()): Promise<Piste> {
-    return this.modifier(p.id, { veilleProchaine: prochaineVeille(!!p.sourceUrl, maintenant), veilleEtat: 'actif' })
+    const prochaine = new Date(prochaineVeille(!!p.sourceUrl, maintenant))
+    return (await this.verifierAnnonce(p, { resultat: 'en_vente', prochaine }, maintenant)).piste
   }
 
-  /** Nouveau prix : historique complété ; une baisse déclenche un appel aujourd'hui. */
+  /** Nouveau prix : historique complété (ancien prix, nouveau prix, date). */
   async veillePrix(p: Piste, prix: number, maintenant = new Date()): Promise<Piste> {
-    const baisse = p.prix != null && prix < p.prix
-    const patch: Partial<DonneesPiste> = {
-      prix,
-      historiquePrix: [...p.historiquePrix, { date: maintenant.toISOString(), prix }],
-      veilleProchaine: prochaineVeille(!!p.sourceUrl, maintenant),
-      veilleEtat: 'actif',
-    }
-    if (baisse) {
-      patch.alerte = `Prix baissé de ${new Intl.NumberFormat('fr-BE').format(p.prix! - prix)} €`
-      patch.prochaineRelanceAt = maintenant.toISOString()
-    }
-    return this.modifier(p.id, patch)
+    const prochaine = dateSuggeree('prix', maintenant, p.prix, prix)
+    return (await this.verifierAnnonce(p, { resultat: 'prix', prix, prochaine }, maintenant)).piste
   }
 
-  /** Annonce retirée, affiche disparue ou panneau d'agence apparu : à appeler aujourd'hui. */
+  /** Annonce retirée, affiche disparue ou panneau d'agence : à vérifier (jamais « vendu » d'office). */
   async veilleChangement(p: Piste, etat: 'retiree' | 'disparue' | 'agence', maintenant = new Date()): Promise<Piste> {
-    const alerte = { retiree: 'Annonce retirée', disparue: 'Affiche disparue', agence: 'Panneau d’agence apparu' }[etat]
-    return this.modifier(p.id, {
-      veilleEtat: etat,
-      veilleProchaine: null,
-      alerte,
-      prochaineRelanceAt: maintenant.toISOString(),
-      ...(etat === 'agence' ? { source: 'autre_agence' as const } : {}),
-    })
+    const resultat = etat === 'agence' ? 'agence' : 'retiree'
+    const r = await this.verifierAnnonce(p, { resultat, prochaine: dateSuggeree(resultat, maintenant) }, maintenant)
+    return etat === 'disparue' ? this.modifier(p.id, { veilleEtat: 'disparue', alerte: 'Affiche disparue' }) : r.piste
   }
 }
 

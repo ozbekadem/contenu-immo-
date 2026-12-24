@@ -208,8 +208,8 @@ export const GUIDES: GuideEcran[] = [
     ],
   },
   {
-    chemin: '/outils',
-    titre: 'Outils',
+    chemin: '/plus',
+    titre: 'Plus',
     resume: 'Tous les autres écrans de l’application (contacts, biens, argumentaires, marché, sauvegardes, paramètres…).',
     etapes: ['Appuyez sur un écran pour l’ouvrir. La flèche en haut à gauche vous ramène ici.'],
   },
@@ -249,8 +249,8 @@ export const QUESTIONS: Question[] = [
   },
   {
     q: 'Comment installer l’application sur mon téléphone ?',
-    r: 'Ouvrez Outils (la clé en haut à droite) → « Installer l’application » et suivez les étapes pour iPhone ou Android. Ensuite, ouvrez toujours Prospect’Immo depuis son icône.',
-    ecrans: ['/outils', '/installer'],
+    r: 'Ouvrez Plus (les trois points en haut à droite) → « Installer l’application » et suivez les étapes pour iPhone ou Android. Ensuite, ouvrez toujours Prospect’Immo depuis son icône.',
+    ecrans: ['/plus', '/installer'],
   },
   {
     q: 'Que veulent dire les couleurs ?',

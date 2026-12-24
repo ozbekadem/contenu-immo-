@@ -1,4 +1,4 @@
-import { ChevronsLeft, ChevronsRight, Plus, Wrench } from 'lucide-react'
+import { ChevronDown, ChevronsLeft, ChevronsRight, Ellipsis, Plus } from 'lucide-react'
 import { Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { IndicateurSync } from '@/components/IndicateurSync'
@@ -75,11 +75,26 @@ function Pastille() {
 export function Layout() {
   const { pathname } = useLocation()
   // Capture terrain et formulaires : pas d'onglets ni de bouton flottant (place pour le bouton « Enregistrer »).
-  // Fiche ouverte (dossier, bien, contact) : pas de bouton flottant, il masquerait le contenu.
-  const fiche = /^\/(pistes|biens|contacts)\/[^/]+$/.test(pathname)
   const pleinEcran = pathname.startsWith('/reperer') || pathname.startsWith('/session') || pathname === '/communication/nouvelle' || /\/(nouveau|modifier)$/.test(pathname)
 
   const [reduite, setReduite] = useState(lireBarreReduite)
+  // Rubrique « Plus » repliable (fermée par défaut, choix mémorisé)
+  const [plusOuvert, setPlusOuvert] = useState(() => {
+    try {
+      return localStorage.getItem('v2.plusOuvert') === '1'
+    } catch {
+      return false
+    }
+  })
+  const basculerPlus = () =>
+    setPlusOuvert((o) => {
+      try {
+        localStorage.setItem('v2.plusOuvert', o ? '0' : '1')
+      } catch {
+        /* stockage indisponible */
+      }
+      return !o
+    })
   const basculer = () =>
     setReduite((r) => {
       try {
@@ -123,18 +138,31 @@ export function Layout() {
           ))}
         </nav>
         <div className="flex flex-col gap-1">
-          {!reduite && <p className="px-3.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-white/45">Outils</p>}
           {reduite ? (
-            <NavLink to="/outils" className={lienBarre(true)} title="Outils">
-              <Wrench className="size-5" aria-hidden />
+            <NavLink to="/plus" className={lienBarre(true)} title="Plus">
+              <Ellipsis className="size-5" aria-hidden />
             </NavLink>
           ) : (
-            MODULES.map(({ chemin, libelle, icone: Icone }) => (
-              <NavLink key={chemin} to={chemin} className={lienBarre(false)}>
-                <Icone className="size-[18px] shrink-0" aria-hidden />
-                <span className="truncate">{libelle}</span>
-              </NavLink>
-            ))
+            <>
+              <button
+                type="button"
+                onClick={basculerPlus}
+                aria-expanded={plusOuvert}
+                className="flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-semibold text-white/75 hover:bg-white/10 hover:text-white"
+              >
+                <span className="flex items-center gap-3">
+                  <Ellipsis className="size-5" aria-hidden /> Plus
+                </span>
+                <ChevronDown className={`size-4 transition-transform ${plusOuvert ? 'rotate-180' : ''}`} aria-hidden />
+              </button>
+              {plusOuvert &&
+                MODULES.map(({ chemin, libelle, icone: Icone }) => (
+                  <NavLink key={chemin} to={chemin} className={lienBarre(false)}>
+                    <Icone className="size-[18px] shrink-0" aria-hidden />
+                    <span className="truncate">{libelle}</span>
+                  </NavLink>
+                ))}
+            </>
           )}
         </div>
       </aside>
@@ -149,8 +177,8 @@ export function Layout() {
             <div className="flex items-center gap-2">
               <IndicateurSync />
               <BoutonAide />
-              <Link to="/outils" aria-label="Outils" className="presse grid size-10 place-items-center rounded-full bg-surface text-texte shadow-carte">
-                <Wrench className="size-5" aria-hidden />
+              <Link to="/plus" aria-label="Plus" className="presse grid size-10 place-items-center rounded-full bg-surface text-texte shadow-carte">
+                <Ellipsis className="size-5" aria-hidden />
               </Link>
             </div>
           </header>
@@ -158,7 +186,7 @@ export function Layout() {
 
         <main
           key={pathname}
-          className={`mx-auto w-full max-w-5xl flex-1 animate-apparition px-4 lg:px-10 lg:pb-10 lg:pt-8 ${pleinEcran ? 'pb-8 pt-[max(1rem,env(safe-area-inset-top))]' : 'pb-36 pt-2'}`}
+          className={`mx-auto w-full max-w-5xl flex-1 animate-apparition px-4 lg:px-10 lg:pb-10 lg:pt-8 ${pleinEcran ? 'pb-8 pt-[max(1rem,env(safe-area-inset-top))]' : 'pb-32 pt-2'}`}
         >
           <Suspense fallback={<div className="py-20 text-center text-doux">Chargement…</div>}>
             <Outlet />
@@ -170,27 +198,30 @@ export function Layout() {
 
         {!pleinEcran && (
           <>
-            {!fiche && <BoutonAjouter className="fixed bottom-[calc(6.25rem+env(safe-area-inset-bottom))] right-4 z-30 h-14 rounded-[22px] bg-primaire px-5 text-base text-white shadow-primaire lg:hidden" />}
-
             <nav
               aria-label="Onglets"
-              className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 grid grid-cols-5 rounded-[28px] bg-surface/90 p-1.5 shadow-flottant ring-1 ring-bord/60 backdrop-blur-xl lg:hidden"
+              className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 grid grid-cols-6 rounded-[28px] bg-surface/90 p-1.5 shadow-flottant ring-1 ring-bord/60 backdrop-blur-xl lg:hidden"
             >
-              {ONGLETS.map(({ chemin, libelle, icone: Icone }) => (
-                <NavLink
-                  key={chemin}
-                  to={chemin}
-                  end={chemin === '/'}
-                  className={({ isActive }) =>
-                    `presse flex h-14 flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10.5px] font-bold transition-colors ${
-                      isActive ? 'bg-nuit text-white' : 'text-doux'
-                    }`
-                  }
-                >
-                  <Icone className="size-[22px]" strokeWidth={2.2} aria-hidden />
-                  {libelle}
-                </NavLink>
-              ))}
+              {/* « + » au centre de la barre : il ne recouvre jamais le contenu (fini le bouton flottant). */}
+              {[...ONGLETS.slice(0, 2), null, ...ONGLETS.slice(2)].map((o) =>
+                o === null ? (
+                  <BoutonAjouter key="ajouter" reduit className="mx-auto my-auto size-14 rounded-full bg-primaire text-white shadow-primaire" />
+                ) : (
+                  <NavLink
+                    key={o.chemin}
+                    to={o.chemin}
+                    end={o.chemin === '/'}
+                    className={({ isActive }) =>
+                      `presse flex h-14 flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10px] font-bold transition-colors ${
+                        isActive ? 'bg-nuit text-white' : 'text-doux'
+                      }`
+                    }
+                  >
+                    <o.icone className="size-[22px]" strokeWidth={2.2} aria-hidden />
+                    {o.libelle}
+                  </NavLink>
+                ),
+              )}
             </nav>
           </>
         )}

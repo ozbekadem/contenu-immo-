@@ -113,11 +113,14 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
             statut: statutApres(piste.statut, s.resultat),
             alerte: null,
             prochaineAction: suivi.prochaineRelanceAt ? (s.action ?? ACTION_SUGGEREE[s.resultat] ?? piste.prochaineAction ?? null) : null,
+            // Relance choisie par l'utilisateur : protégée (une vérification d'annonce ne l'écrase pas en silence).
+            relanceManuelle: !!s.relance,
           })
         else if (s.relance !== undefined || s.action !== undefined || (actif && !piste.prochaineRelanceAt))
           await this.pistes.modifier(piste.id, {
             prochaineRelanceAt: suivi.prochaineRelanceAt,
             ...(s.action !== undefined ? { prochaineAction: s.action } : {}),
+            ...(s.relance ? { relanceManuelle: true } : {}),
           })
       }
 

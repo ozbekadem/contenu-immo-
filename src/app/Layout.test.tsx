@@ -13,19 +13,19 @@ function afficher(chemin = '/') {
 }
 
 describe('Mise en page', () => {
-  it("affiche les onglets du bas, le bouton « Ajouter » et le menu Outils", () => {
+  it("affiche les onglets du bas, le bouton « Ajouter » et le menu Plus", () => {
     afficher()
     const onglets = screen.getByRole('navigation', { name: 'Onglets' })
     for (const nom of ['Accueil', 'À acheter', 'Mandats', 'Carte', 'Agenda']) {
       expect(onglets).toHaveTextContent(nom)
     }
     expect(screen.getAllByRole('link', { name: /Ajouter une maison/ }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link', { name: 'Outils' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: 'Plus' }).length).toBeGreaterThan(0)
   })
 
-  it('garde tous les anciens écrans dans le menu Outils', async () => {
-    afficher('/outils')
-    expect(await screen.findByRole('heading', { level: 1, name: 'Outils' })).toBeInTheDocument()
+  it('garde tous les anciens écrans dans le menu Plus', async () => {
+    afficher('/plus')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Plus' })).toBeInTheDocument()
     for (const nom of ['Toutes les pistes', 'Contacts', 'Biens', 'Argumentaires d’appel', 'Marché local', 'Communication', 'Paramètres', 'Aide']) {
       expect(screen.getAllByRole('link', { name: new RegExp(nom) }).length).toBeGreaterThan(0)
     }

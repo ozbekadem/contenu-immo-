@@ -34,7 +34,7 @@ export const ONGLETS: EntreeNav[] = [
   { chemin: '/agenda', libelle: 'Agenda', icone: CalendarDays },
 ]
 
-/** Menu « Outils » : tout le reste de l'application, regroupé (rien n'a été retiré). */
+/** Menu « Plus » : tout le reste de l'application, regroupé (rien n'a été retiré). */
 export const MODULES: (EntreeNav & { description: string })[] = [
   { chemin: '/prospection', libelle: 'Toutes les pistes', icone: Target, description: 'Annonces, maisons vides, portefeuille, tournée' },
   { chemin: '/contacts', libelle: 'Contacts', icone: Users, description: 'Propriétaires, clients, notaires' },

@@ -10,7 +10,7 @@ export function PageHeader({ titre, sousTitre, action }: { titre: string; sousTi
   return (
     <header className="mb-5 flex items-end justify-between gap-3">
       <div className="flex min-w-0 items-end gap-3">
-        {!onglet && <BoutonRetour repli="/outils" className="mb-0.5" />}
+        {!onglet && <BoutonRetour repli="/plus" className="mb-0.5" />}
         <div className="min-w-0">
           <h1 className="text-[28px] font-extrabold leading-tight tracking-tight">{titre}</h1>
           {sousTitre && <p className="mt-0.5 text-sm font-medium text-doux">{sousTitre}</p>}

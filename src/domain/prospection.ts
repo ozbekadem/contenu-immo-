@@ -122,7 +122,7 @@ export function prochaineDateCle(dates: DateCle[] | undefined, maintenant: Date)
 }
 
 // ─── Veille des annonces et des affiches ────────────────────────────────────
-export type EtatVeille = 'actif' | 'retiree' | 'disparue' | 'agence'
+export type EtatVeille = 'actif' | 'retiree' | 'disparue' | 'agence' | 'option' | 'vendu' | 'injoignable'
 
 /** Fréquence de revérification : annonce en ligne toutes les 2 semaines, affiche tous les mois. */
 export function frequenceVeille(avecLien: boolean): number {

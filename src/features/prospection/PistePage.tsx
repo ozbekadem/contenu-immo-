@@ -16,7 +16,6 @@ import {
   NotebookPen,
   Phone,
   Signpost,
-  TrendingDown,
   UserPlus,
   Wallet,
 } from 'lucide-react'
@@ -42,9 +41,8 @@ import { contacts, contactVide } from '@/data/repositories/contacts'
 import { interactions } from '@/data/repositories/interactions'
 import { photos as depotPhotos } from '@/data/repositories/photos'
 import { pistes } from '@/data/repositories/pistes'
-import { SOURCES_CONTACT, type Contact, type MotifCloture, type Piste } from '@/data/types'
-import { ecartJours, dateBe } from '@/domain/dates'
-import { detecterSource } from '@/domain/liens'
+import { type Contact, type MotifCloture, type Piste } from '@/data/types'
+import { dateBe } from '@/domain/dates'
 import type { Objectif } from '@/domain/achat'
 import { etapesPour, INDICES_INOCCUPATION, libelleEtape, prixLisible, scoreInoccupation } from '@/domain/prospection'
 import { libelleDernierContact } from '@/domain/relance'
@@ -56,6 +54,7 @@ import { objectifPiste, useActivite } from '@/app/activite'
 import { Apporteur, Calculette, ChoixObjectif, Offres } from './Achat'
 import { adresseCourte, couleurPiste, liensItineraire } from './affichage'
 import { BoutonEpingle } from './PisteLigne'
+import { SuiviAnnonce } from './SuiviAnnonce'
 
 function Entonnoir({ piste, objectif }: { piste: Piste; objectif: Objectif }) {
   if (piste.statut === 'perdu') return <p className="rounded-2xl bg-surface-2 p-3 text-center text-sm font-bold text-doux">Piste abandonnée</p>
@@ -139,104 +138,6 @@ function Proprietaire({ piste, contact }: { piste: Piste; contact: Contact | nul
           </div>
         </div>
       )}
-    </Card>
-  )
-}
-
-function Annonce({ piste, maintenant }: { piste: Piste; maintenant: Date }) {
-  const [nouveauPrix, setNouveauPrix] = useState('')
-  const [saisiePrix, setSaisiePrix] = useState(false)
-  const depuis = piste.enVenteDepuis ? ecartJours(new Date(piste.enVenteDepuis), maintenant) : null
-  const source = piste.sourceUrl ? detecterSource(piste.sourceUrl).libelle : SOURCES_CONTACT.find((s) => s.code === piste.source)?.libelle
-  const aVerifier = piste.veilleProchaine && new Date(piste.veilleProchaine) <= maintenant
-  const estAffiche = !piste.sourceUrl
-
-  const enregistrerPrix = async () => {
-    const p = Number(nouveauPrix.replace(/[^\d]/g, ''))
-    if (!p) return
-    await pistes.veillePrix(piste, p)
-    setSaisiePrix(false)
-    setNouveauPrix('')
-  }
-
-  return (
-    <Card>
-      <SectionTitle>Annonce</SectionTitle>
-      <div className="grid grid-cols-2 gap-2 text-sm">
-        <div className="rounded-2xl bg-surface-2 p-3">
-          <div className="text-xs font-semibold text-doux">Prix demandé</div>
-          <div className="font-extrabold">{piste.prix ? prixLisible(piste.prix) : '—'}</div>
-        </div>
-        <div className="rounded-2xl bg-surface-2 p-3">
-          <div className="text-xs font-semibold text-doux">En vente depuis</div>
-          <div className="font-extrabold">{depuis !== null ? `${depuis} jour${depuis > 1 ? 's' : ''}` : '—'}</div>
-        </div>
-      </div>
-      {piste.historiquePrix.length > 1 && (
-        <ol className="mt-3 flex flex-col gap-1 text-sm">
-          {piste.historiquePrix.map((h, i) => {
-            const precedent = piste.historiquePrix[i - 1]
-            const baisse = precedent && h.prix < precedent.prix
-            return (
-              <li key={h.date} className="flex items-center justify-between">
-                <span className="text-doux">{dateBe(new Date(h.date))}</span>
-                <span className={`flex items-center gap-1 font-bold ${baisse ? 'text-suivi-vert' : ''}`}>
-                  {baisse && <TrendingDown className="size-4" aria-hidden />}
-                  {prixLisible(h.prix)}
-                </span>
-              </li>
-            )
-          })}
-        </ol>
-      )}
-      {piste.sourceUrl && (
-        <a href={piste.sourceUrl} target="_blank" rel="noopener noreferrer" className={`${classesBouton('secondaire')} mt-3 h-11 w-full rounded-2xl`}>
-          <ExternalLink className="size-4" aria-hidden /> Ouvrir l’annonce {source}
-        </a>
-      )}
-
-      {/* Veille */}
-      <div className={`mt-3 rounded-2xl p-3 ${aVerifier ? 'bg-suivi-orange/10 ring-1 ring-suivi-orange/30' : 'bg-surface-2'}`}>
-        <div className="text-sm font-bold">{estAffiche ? 'L’affiche est-elle toujours là ?' : 'L’annonce est-elle toujours en ligne ?'}</div>
-        <div className="text-xs text-doux">
-          {piste.veilleEtat !== 'actif'
-            ? { retiree: 'Annonce retirée', disparue: 'Affiche disparue', agence: 'Panneau d’agence apparu', actif: '' }[piste.veilleEtat]
-            : piste.veilleProchaine
-              ? aVerifier
-                ? 'À revérifier aujourd’hui'
-                : `Prochaine vérification le ${dateBe(new Date(piste.veilleProchaine))}`
-              : 'Pas de vérification programmée'}
-        </div>
-        {piste.veilleEtat === 'actif' && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <button type="button" onClick={() => pistes.veilleToujoursLa(piste)} className="presse h-9 rounded-full bg-surface px-3 text-xs font-bold">
-              <Check className="mr-1 inline size-3.5" aria-hidden />
-              {estAffiche ? 'Toujours là' : 'Toujours en ligne'}
-            </button>
-            {!estAffiche && (
-              <button type="button" onClick={() => setSaisiePrix(true)} className="presse h-9 rounded-full bg-surface px-3 text-xs font-bold">
-                Prix changé
-              </button>
-            )}
-            <button type="button" onClick={() => pistes.veilleChangement(piste, estAffiche ? 'disparue' : 'retiree')} className="presse h-9 rounded-full bg-suivi-rouge/10 px-3 text-xs font-bold text-suivi-rouge">
-              {estAffiche ? 'Affiche disparue' : 'Annonce retirée'}
-            </button>
-            {estAffiche && (
-              <button type="button" onClick={() => pistes.veilleChangement(piste, 'agence')} className="presse h-9 rounded-full bg-suivi-rouge/10 px-3 text-xs font-bold text-suivi-rouge">
-                Panneau d’agence
-              </button>
-            )}
-          </div>
-        )}
-        {saisiePrix && (
-          <div className="mt-2 flex gap-2">
-            <Saisie inputMode="numeric" autoFocus placeholder="Nouveau prix (€)" aria-label="Nouveau prix" value={nouveauPrix} onChange={(e) => setNouveauPrix(e.target.value)} className="flex-1" />
-            <button type="button" onClick={enregistrerPrix} className={`${classesBouton('primaire')} h-12 rounded-2xl`}>
-              OK
-            </button>
-          </div>
-        )}
-      </div>
     </Card>
   )
 }
@@ -467,7 +368,7 @@ export default function PistePage() {
 
       {piste.alerte && (
         <p className="flex items-center gap-2 rounded-2xl bg-suivi-rouge/10 p-3 text-sm font-bold text-suivi-rouge">
-          <AlertTriangle className="size-4" aria-hidden /> {piste.alerte} — à appeler aujourd’hui
+          <AlertTriangle className="size-4" aria-hidden /> {piste.alerte}
         </p>
       )}
 
@@ -484,10 +385,10 @@ export default function PistePage() {
         </Link>
       </Card>
 
+      {piste.categorie === 'annonce' && <SuiviAnnonce piste={piste} maintenant={maintenant} />}
       <PiecesJointes entite="pistes" entiteId={piste.id} />
       <ChoixCollaborateur valeur={piste.collaborateurId} changer={(id) => void pistes.modifier(piste.id, { collaborateurId: id })} parDefaut={piste.createdBy} />
       <Proprietaire piste={piste} contact={contact} />
-      {piste.categorie === 'annonce' && <Annonce piste={piste} maintenant={maintenant} />}
       {objectif === 'achat' && <Offres piste={piste} bien={bien} />}
       {objectif === 'achat' && <Calculette piste={piste} bien={bien} />}
       {(piste.source === 'apporteur' || piste.apporteur) && <Apporteur piste={piste} />}

@@ -1,5 +1,6 @@
 import type { Empreinte } from '@/domain/doublons'
 import type { CategoriePiste, DateCle, EtatVeille, PointPrix, StatutPiste } from '@/domain/prospection'
+import type { Annonceur, Verification } from '@/domain/annonces'
 import type { CasArgumentaire, Objection } from '@/domain/argumentaires'
 import type { CanalMessage, Consentements, RaisonBlocage } from '@/domain/communication'
 import type { CodeResultat, TypeAction } from '@/domain/resultats'
@@ -233,6 +234,16 @@ export interface Piste extends Enregistrement {
   tentatives: number
   notes: string
   collaborateurId: string | null
+  /** V2 étape 6 : qui publie l'annonce (particulier, agence, notaire) et ses coordonnées. */
+  annonceur?: Annonceur | null
+  /** Vraie date de mise en vente, si on la connaît (sinon : durée de suivi seulement). */
+  miseEnVenteReelle?: string | null
+  /** Dernière vérification de l'annonce. */
+  derniereVerification?: string | null
+  /** Vérifications rapides, datées (historique). */
+  verifications?: Verification[]
+  /** La relance a été choisie à la main (appel, rendez-vous…) : une vérification ne l'écrase jamais sans demander. */
+  relanceManuelle?: boolean
   /** Mandat de vente ou achat par l'agence (absent : selon la catégorie et l'activité). */
   objectif?: Objectif
   /** Hypothèses de la calculette « prix maximum ». */

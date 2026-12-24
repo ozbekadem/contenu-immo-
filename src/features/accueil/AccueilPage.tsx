@@ -71,7 +71,7 @@ function Ligne({ s, maintenant, reporter }: { s: Suivable; maintenant: Date; rep
     ? `${objectif === 'achat' ? 'À acheter' : 'Mandat'} · ${s.piste.categorie === 'annonce' ? 'Annonce' : 'Maison vide'}`
     : 'Portefeuille'
   const action = s.piste?.prochaineAction ? LIBELLE_ACTION[s.piste.prochaineAction] : 'Relancer'
-  const echeance = relance === null ? 'sans date' : ecart! < 0 ? `retard ${-ecart!} j · ${dateBe(relance)}` : ecart === 0 ? "aujourd'hui" : dateBe(relance)
+  const echeance = relance === null ? 'date à fixer' : ecart! < 0 ? `retard ${-ecart!} j · ${dateBe(relance)}` : ecart === 0 ? "aujourd'hui" : dateBe(relance)
   const IconeCat = s.piste ? (s.piste.categorie === 'annonce' ? Signpost : DoorOpen) : null
 
   return (
@@ -88,7 +88,7 @@ function Ligne({ s, maintenant, reporter }: { s: Suivable; maintenant: Date; rep
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-bold">{s.titre}</span>
+          <span className="line-clamp-2 break-words text-[15px] font-bold leading-snug">{s.titre}</span>
           <span className="block truncate text-xs text-doux">{categorie}</span>
           <span className={`mt-0.5 block truncate text-[13px] font-semibold ${enRetard ? 'text-suivi-rouge' : 'text-texte'}`}>
             {action} · {echeance}

@@ -182,18 +182,75 @@ describe('Résultats sur une piste', () => {
 })
 
 describe('Veille des annonces et affiches', () => {
-  it('une baisse de prix déclenche un appel aujourd’hui ; une hausse non', async () => {
+  it('une baisse de prix : historique gardé, revérifier dans 15 jours', async () => {
     const p = await pistes.creerDepuisTerrain(saisie({ prix: 235000, sourceUrl: 'https://www.2ememain.be/v/immo/m123456789-maison' }), { maintenant })
     const plusTard = new Date(2026, 9, 20, 9)
     const baisse = await pistes.veillePrix(p, 219000, plusTard)
     expect(baisse.alerte).toMatch(/^Prix baissé de 16\s000 €$/)
-    expect(baisse.prochaineRelanceAt).toBe(plusTard.toISOString())
+    expect(new Date(baisse.prochaineRelanceAt!).getDate()).toBe(4) // 20/10 + 15 j = 04/11
+    expect(baisse.prochaineAction).toBe('verifier_annonce')
     expect(baisse.historiquePrix.map((h) => h.prix)).toEqual([235000, 219000])
+    expect(baisse.verifications?.map((v) => v.resultat)).toEqual(['prix'])
   })
 
-  it('annonce retirée : alerte et appel aujourd’hui', async () => {
+  it('annonce retirée : jamais « vendu », une vérification dans 7 jours', async () => {
     const p = await pistes.creerDepuisTerrain(saisie({ sourceUrl: 'https://www.immoweb.be/fr/annonce/x/20123456' }), { maintenant })
     const r = await pistes.veilleChangement(p, 'retiree', maintenant)
-    expect(r).toMatchObject({ veilleEtat: 'retiree', alerte: 'Annonce retirée', veilleProchaine: null })
+    expect(r).toMatchObject({ veilleEtat: 'retiree', prochaineAction: 'verifier_annonce', statut: p.statut, archivedAt: null })
+    expect(r.cloture ?? null).toBeNull()
+    expect(r.alerte).toMatch(/^Annonce retirée/)
+    expect(r.prochaineRelanceAt).not.toBeNull()
+  })
+})
+
+describe('Étape 6 : suivi des annonces', () => {
+  const lien = 'https://www.immoweb.be/fr/annonce/maison/a-vendre/marcinelle/6001/20999999'
+
+  it('un dossier actif ne peut pas perdre sa relance', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ objectif: 'mandat' }), { maintenant })
+    const r = await pistes.modifier(p.id, { prochaineRelanceAt: null })
+    expect(r.prochaineRelanceAt).not.toBeNull()
+    expect(r.prochaineAction).toBeTruthy()
+    // Clôturé : plus de relance, c'est normal.
+    const c = await pistes.cloturer(p.id, 'abandonne', maintenant)
+    expect(c.prochaineRelanceAt).toBeNull()
+  })
+
+  it('ne remplace jamais en silence un appel programmé à la main', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ objectif: 'mandat', sourceUrl: lien }), { maintenant })
+    const rdv = new Date(2026, 9, 12, 14)
+    await interactions.reporter(p.id, rdv, 'rdv', maintenant)
+    const avant = (await pistes.get(p.id))!
+    expect(avant.relanceManuelle).toBe(true)
+    const prochaine = new Date(2026, 9, 7, 9)
+    const r = await pistes.verifierAnnonce(avant, { resultat: 'retiree', prochaine }, maintenant)
+    expect(r.relanceConservee).toBe(true)
+    expect(r.piste.prochaineRelanceAt).toBe(rdv.toISOString())
+    expect(r.piste.prochaineAction).toBe('rdv')
+    expect(r.piste.veilleProchaine).toBe(prochaine.toISOString())
+    // Avec accord explicite, la vérification remplace la relance.
+    const r2 = await pistes.verifierAnnonce(r.piste, { resultat: 'retiree', prochaine, remplacer: true }, maintenant)
+    expect(r2.piste.prochaineRelanceAt).toBe(prochaine.toISOString())
+    expect(r2.piste.prochaineAction).toBe('verifier_annonce')
+  })
+
+  it('parcours complet : mise en vente, baisse, retrait, remise en vente, changement d’agence — un seul dossier', async () => {
+    const p = await pistes.creerDepuisTerrain(saisie({ objectif: 'mandat', prix: 249000, sourceUrl: lien }), { maintenant })
+    const j = (n: number) => new Date(maintenant.getTime() + n * 86_400_000)
+    let r = await pistes.verifierAnnonce(p, { resultat: 'en_vente', prochaine: j(30) }, j(30))
+    r = await pistes.verifierAnnonce(r.piste, { resultat: 'prix', prix: 229000, prochaine: j(75) }, j(60))
+    r = await pistes.verifierAnnonce(r.piste, { resultat: 'retiree', prochaine: j(97) }, j(90))
+    expect(r.piste.statut).not.toBe('gagne')
+    expect(r.piste.archivedAt).toBeNull()
+    r = await pistes.verifierAnnonce(r.piste, { resultat: 'remise', prochaine: j(97) }, j(97))
+    r = await pistes.verifierAnnonce(r.piste, { resultat: 'agence', agence: 'Immo Sambre', prochaine: j(120) }, j(120))
+    const f = r.piste
+    expect(f.id).toBe(p.id)
+    expect(f.verifications?.map((v) => v.resultat)).toEqual(['en_vente', 'prix', 'retiree', 'remise', 'agence'])
+    expect(f.historiquePrix.map((h) => h.prix)).toEqual([249000, 229000])
+    expect(f.annonceur).toMatchObject({ type: 'agence', nom: 'Immo Sambre' })
+    expect(f.sourceUrl).toBe(lien)
+    expect(f.prochaineAction).toBe('reexaminer')
+    expect(await db.pistes.count()).toBe(1)
   })
 })
