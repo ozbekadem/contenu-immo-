@@ -43,22 +43,21 @@ Trois services, tous à votre nom et propres à MyPinMap, séparés de Prospect'
 - La recherche d'adresses et le fond de carte de Wallonie fonctionnent depuis l'adresse réelle du site.
 - Les 124 tests automatiques sont relancés sur la version publiée.
 
-## Coûts
+## Coûts et limites (vérifiés en décembre 2026, à reconfirmer le jour J)
 
-| Poste | Coût |
-|---|---|
-| Supabase, formule gratuite (500 Mo de données, 1 Go de photos) | 0 € |
-| Netlify, formule gratuite | 0 € |
-| Backblaze B2 (10 Go gratuits, puis environ 0,006 € par Go et par mois) | 0 € au départ |
-| Nom de domaine personnalisé (facultatif, par exemple carte.immobiliervision.be) | 0 € (sous-domaine d'un domaine existant) à environ 15 € par an |
-| **Total de départ** | **0 € par mois** |
+| Poste | Offre | Limites utiles | Coût |
+|---|---|---|---|
+| Supabase | Gratuite | 500 Mo de base, 1 Go de photos, 5 Go de trafic sortant par mois ; pause après 7 jours sans utilisation (relance manuelle, sans perte) | 0 € |
+| Netlify | Gratuite | 300 crédits par mois, soit environ 15 Go de trafic ; arrêt du site jusqu'au mois suivant en cas de dépassement, jamais de facture | 0 € |
+| Backblaze B2 | À l'usage | 10 Go gratuits, puis 6,95 $ par To et par mois | 0 € au départ |
+| Nom de domaine (facultatif) | — | — | 0 € (sous-domaine) à environ 15 € par an |
+| **Total de départ** | | | **0 € par mois** |
 
-**À savoir sur les formules gratuites**
-- Un projet Supabase gratuit se met en pause après 7 jours sans aucune utilisation. Il se relance depuis votre tableau de bord, sans perte de données.
-- Les photos sont réduites à l'encodage. 1 Go représente plusieurs milliers de photos.
-- Si un jour les besoins grandissent, Supabase Pro coûte environ 25 $ par mois (pas de mise en pause, sauvegardes quotidiennes incluses). Ce n'est pas nécessaire au départ. Je vous indiquerais ce coût avant toute décision.
-
-Les tarifs sont à reconfirmer sur les sites officiels le jour de la mise en service.
+Ordres de grandeur pour un seul utilisateur :
+- L'application est mise en cache sur l'appareil après la première visite : le trafic Netlify reste faible.
+- Les photos passent par Supabase. 5 Go représentent plusieurs dizaines de milliers d'affichages de photos par mois.
+- Les Réglages affichent l'espace photos utilisé par rapport à 1 Go, avec une alerte à 80 %.
+- Si les besoins grandissent : Supabase Pro coûte environ 25 $ par mois (aucune mise en pause, 100 Go de photos). Je vous indiquerais ce coût avant toute décision.
 
 ## Ce que j'attendrai de vous
 

@@ -1,9 +1,10 @@
 // Fiche du bien : feuille montante (smartphone) ou panneau latéral (ordinateur).
 import { api, hydratePhotos } from './api.js';
+import * as offline from './offline.js';
 import { store, toComplete } from './store.js';
 import { analyse, pct, pctLabel, txDate, txDateLong } from './commercial.js';
 import { euro, date, distance, m2, esc, number, askOnly, askedOf } from './format.js';
-import { $, badge, icons } from './ui.js';
+import { $, badge, icons, toast } from './ui.js';
 import { unitTitle, refCard } from './results.js';
 import { openLightbox, lightboxOpen } from './lightbox.js';
 import { sheetButton, toggle as toggleCompare } from './compare.js';
@@ -232,7 +233,8 @@ export async function renderDetail(sel) {
     </div>
     ${siblings.length ? `<h3 class="section-title">Autres lots à cette adresse (${siblings.length})</h3>
       <div class="unit-pick">${siblings.map((x) => refCard(x, { showDist: false })).join('')}</div>` : ''}
-    ${isClient() ? '' : `<div class="detail-actions">
+    ${isClient() ? '' : offline.isServing() ? `<p class="off-note">Hors connexion : consultation seule. Version gardée le ${offline.when(offline.savedAt(u.id))}.</p>` : `<div class="detail-actions">
+      <button type="button" class="btn btn-secondary off-keep${offline.has(u.id) ? ' on' : ''}" data-act="offline" aria-pressed="${offline.has(u.id)}">${offline.has(u.id) ? '✓ Disponible hors connexion' : 'Garder hors connexion'}</button>
       <button type="button" class="btn btn-secondary" data-act="edit">Modifier</button>
       <button type="button" class="btn btn-secondary" data-act="new-tx">${tx.kind === 'location' ? 'Nouvelle location de ce lot' : 'Nouvelle transaction'}</button>
       <button type="button" class="btn btn-ghost" data-act="add-unit">Autre lot à cette adresse</button>
@@ -253,6 +255,7 @@ export async function renderDetail(sel) {
       ctx.handlers.select({ ...sel, txId: b.dataset.tx, keepScroll: true });
     } else if (b.dataset.act === 'chooser') ctx.handlers.chooser(a.id);
     else if (isClient() && ['edit', 'new-tx', 'add-unit', 'archive'].includes(b.dataset.act)) return; // mode client : lecture seule
+    else if (b.dataset.act === 'offline') toggleOffline(b, u.id);
     else if (b.dataset.act === 'edit') ctx.handlers.edit(u.id, tx.id);
     else if (b.dataset.act === 'new-tx') ctx.handlers.newTx(u.id, tx.kind);
     else if (b.dataset.act === 'add-unit') ctx.handlers.addUnit(a);
@@ -322,4 +325,18 @@ export function hideSheet() {
   $('#sheet').hidden = true;
   $('#sheet').classList.remove('expanded');
   $('#sheet-body').innerHTML = '';
+}
+
+// Phase 8 : garder cette référence sur l'appareil pour la consulter sans réseau (ou la retirer)
+async function toggleOffline(b, unitId) {
+  b.disabled = true;
+  try {
+    if (offline.has(unitId)) await offline.drop(unitId);
+    else await offline.keep([unitId], { quiet: true }).then((n) => { if (n) toast('Référence disponible hors connexion, chiffrée sur cet appareil.', { type: 'ok' }); });
+  } finally {
+    b.disabled = false;
+    const on = offline.has(unitId);
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    b.textContent = on ? '✓ Disponible hors connexion' : 'Garder hors connexion';
+  }
 }

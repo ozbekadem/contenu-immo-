@@ -843,3 +843,25 @@ body.client-mode .detail-actions, body.client-mode [data-act=edit], body.client-
   .editor-head h2 { font-size: 15.5px; }
   .layout-switch { font-size: 13px; padding: 0 8px; }
 }
+
+/* ==========================================================================
+   Phase 8 : consultation hors connexion sécurisée
+   ========================================================================== */
+body.offline-serving #add-btn, body.offline-serving #fab-add { display: none; }
+.off-note { margin: 16px 0 4px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--ink-soft); color: var(--ink); font-size: 13.5px; }
+.off-keep.on { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.off-list { display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.off-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.off-item span { flex: 1; min-width: 0; display: grid; }
+.off-item small { color: var(--muted); font-size: 12px; }
+.off-limits summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--ink-2); padding: 4px 0; }
+.off-limits p { margin: 6px 0 0; }
+.off-dialog { position: fixed; inset: 0; z-index: 4000; background: rgba(20,50,58,.45); display: grid; place-items: center; padding: 16px; }
+.off-dialog-box { background: var(--card); border-radius: 18px; box-shadow: var(--shadow-lg); padding: 20px; width: min(420px, 100%); display: grid; gap: 12px; }
+.off-dialog-box h2 { margin: 0; font-size: 18px; color: var(--ink); }
+.off-dialog-box p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.4; }
+.off-dialog-box .off-err { color: var(--danger); font-weight: 600; }
+.off-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 899px) { .offline-banner { right: 64px; left: 8px; top: 8px; padding: 8px 8px 8px 12px; gap: 8px; } .offline-banner small { font-size: 12px; } }
+.quota-warn { color: var(--danger); font-weight: 600; margin: 0; }
+@media (max-width: 899px) { .offline-banner b { font-size: 14px; } .offline-banner small { line-height: 1.3; } }

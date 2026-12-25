@@ -13,6 +13,9 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized = () => {};
+// Phase 8 : données gardées hors connexion (offline.js), servies quand le serveur est injoignable
+let offlineSrc = null;
+export const setOfflineSource = (s) => { offlineSrc = s; };
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
 export const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
@@ -271,6 +274,13 @@ async function uploadPhoto(id, blob) {
 }
 
 export async function photoBlob(id) {
+  if (offlineSrc?.serving()) return offlineSrc.photo(id);
+  try { return await photoBlobOnline(id); } catch (e) {
+    if (e instanceof NetworkError && offlineSrc?.unlocked()) return offlineSrc.photo(id);
+    throw e;
+  }
+}
+async function photoBlobOnline(id) {
   const user = await currentUser();
   if (!user) throw new ApiError('Session expirée : reconnectez-vous.', 401);
   const { data } = await run(() => sb.storage.from('photos').download(photoPath(user.id, id)));
@@ -359,6 +369,10 @@ const appConfig = () => ({
 });
 
 export async function api(path, { method = 'GET', body, raw } = {}) {
+  if (method === 'GET' && offlineSrc?.serving()) {
+    const r = await offlineSrc.answer(path);
+    if (r !== undefined) return r;
+  }
   const [p, qs] = path.split('?');
   const q = new URLSearchParams(qs || '');
   const seg = p.split('/').filter(Boolean);

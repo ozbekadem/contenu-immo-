@@ -12,6 +12,7 @@ import { initSettings, openSettings } from './settings.js';
 import { initCompare, prune as pruneCompare, rerender as rerenderCompare } from './compare.js';
 import { initClient, isClient } from './client.js';
 import { initReport, closeReport } from './report.js';
+import * as offline from './offline.js';
 import { closeLightbox } from './lightbox.js';
 import { loadBackupStatus, backupAlertText } from './autobackup.js';
 
@@ -71,6 +72,7 @@ async function startApp() {
   renderSkeletonList();
   // Phase 3 (ouverture rapide) : la liste est demandée tout de suite, en même temps que la configuration
   // et le répertoire des communes, au lieu d'attendre qu'ils soient chargés.
+  await offline.init();
   const pending = api('/references').then((value) => ({ value }), (error) => ({ error }));
   store.config = await api('/config');
   document.title = store.config.appName;
@@ -87,19 +89,19 @@ async function startApp() {
     close: closeSheet,
     select: (sel, opts) => select(sel, opts),
     chooser: (addressId) => { store.set({ selected: { addressId } }); renderUnitChooser(addressId); },
-    edit: (unitId, txId) => openEditor('edit', { unitId, txId }),
-    newTx: (unitId, kind) => openEditor('new-tx', { unitId, kind }),
-    addUnit: (address) => openEditor('add-unit', { address }),
+    edit: (unitId, txId) => canEdit() && openEditor('edit', { unitId, txId }),
+    newTx: (unitId, kind) => canEdit() && openEditor('new-tx', { unitId, kind }),
+    addUnit: (address) => canEdit() && openEditor('add-unit', { address }),
     archive,
   });
   initEditor({ saved: onSaved });
-  initSettings({ reload });
+  initSettings({ reload, currentUnits: () => [...new Set(results.map((r) => r.unit.id))] });
 
   // Contrôles
   $$('#kind-seg [data-kind]').forEach((b) => b.addEventListener('click', () => store.set({ kind: b.dataset.kind })));
   $('#more-filters-btn').addEventListener('click', () => toggleFilters());
-  $('#add-btn').addEventListener('click', () => { if (!isClient()) openEditor('new'); });
-  $('#fab-add').addEventListener('click', () => { if (!isClient()) openEditor('new'); });
+  $('#add-btn').addEventListener('click', () => { if (!isClient() && canEdit()) openEditor('new'); });
+  $('#fab-add').addEventListener('click', () => { if (!isClient() && canEdit()) openEditor('new'); });
   $('#settings-btn').addEventListener('click', openSettings);
   $('#fit-btn').addEventListener('click', () => mapMod.fitTo(store.state.search, groups));
   $('#locate-btn').addEventListener('click', locate);
@@ -168,14 +170,29 @@ async function reload({ pending = null, silent = false } = {}) {
     store.addresses = r.addresses;
     store.stats = r.stats;
     store.notLoaded = false;
+    if (offline.isServing()) { /* réponse déjà tirée des données locales */ } else {
+      offline.setServing(false);
+      offline.checkOwner();
+    }
   } catch (e) {
+    // Phase 8 : serveur injoignable et références gardées déverrouillées : consultation des données locales
+    if (e instanceof NetworkError && offline.exists() && offline.unlocked()) {
+      offline.setServing(true);
+      store.addresses = await offline.addresses();
+      store.stats = null;
+      store.notLoaded = false;
+      setOffline(true);
+      if (store.config) pruneCompare();
+      if (store.config && !silent) refresh({ keepScroll: true });
+      return;
+    }
     if (e instanceof NetworkError) {
       if (!navigator.onLine || !store.addresses?.length) setOffline(true);
       else toast('Connexion au serveur impossible. Réessayez dans un instant.', { type: 'err', action: 'Réessayer', onAction: reload, duration: 10000 });
     }
     throw e;
   }
-  setOffline(false);
+  if (!offline.isServing()) setOffline(false);
   if (store.config) pruneCompare();
   if (store.config && !silent) refresh({ keepScroll: true }); // à l'ouverture, le premier affichage suit juste après
 }
@@ -196,7 +213,7 @@ function refresh({ keepScroll = false } = {}) {
   const listEl = $('#results-list');
   const y = listEl.scrollTop;
   renderList(results, {
-    radius: setRadius, wholeCommune, add: () => openEditor('new'),
+    radius: setRadius, wholeCommune, add: () => canEdit() && openEditor('new'),
     showNearest: (r) => { setRadius(RADII[RADII.length - 1]); mapMod.getMap().setView([r.address.lat, r.address.lng], 15); select({ addressId: r.address.id, unitId: r.unit.id }, { reveal: true }); },
   });
   if (keepScroll) restoreListScroll(y);
@@ -336,7 +353,7 @@ function closeSheet({ restoreView = true } = {}) {
 }
 
 async function archive(txId) {
-  if (isClient()) return;
+  if (isClient() || !canEdit()) return;
   try {
     await api(`/transactions/${txId}/archive`, { method: 'POST' });
   } catch (e) { toast(e.message, { type: 'err' }); return; }
@@ -397,22 +414,57 @@ function locate() {
 }
 
 // ---------------- Hors connexion ----------------
-// Pas de mode hors ligne complet : l'interface s'ouvre depuis l'icône, les biens et photos restent chez Supabase.
-let offline = false;
+// Phase 8 : consultation des références gardées sur l'appareil (chiffrées), en lecture seule.
+let offline_ = false;
+function canEdit() {
+  if (!offline.isServing() && navigator.onLine !== false) return true;
+  toast('Hors connexion : consultation seule. Les modifications seront possibles au retour du réseau.', { type: 'err' });
+  return false;
+}
 function setOffline(on) {
-  offline = on;
+  offline_ = on;
+  document.body.classList.toggle('offline-serving', on);
   const b = $('#offline-banner');
   if (!b) return;
   b.hidden = !on;
-  $('#offline-text').textContent = store.addresses?.length
-    ? 'Les biens déjà affichés restent consultables ; les nouvelles fiches, photos et enregistrements attendront le réseau.'
-    : 'Vos biens et photos s’afficheront dès le retour du réseau.';
+  const n = offline.count();
+  const retry = $('#offline-retry');
+  if (on && offline.isServing()) {
+    $('#offline-title').textContent = 'Consultation hors connexion';
+    $('#offline-text').textContent = `${n} référence${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur cet appareil · actualisée${n > 1 ? 's' : ''} le ${offline.when(offline.refreshedAt())} · lecture seule`;
+    retry.textContent = 'Réessayer'; retry.dataset.act = 'retry';
+  } else if (on && offline.exists() && n) {
+    $('#offline-title').textContent = 'Hors connexion';
+    $('#offline-text').textContent = `${n} référence${n > 1 ? 's' : ''} disponible${n > 1 ? 's' : ''} sur cet appareil, protégée${n > 1 ? 's' : ''} par votre mot de passe.`;
+    retry.textContent = 'Déverrouiller'; retry.dataset.act = 'unlock';
+  } else {
+    $('#offline-title').textContent = 'Hors connexion';
+    $('#offline-text').textContent = store.addresses?.length
+      ? 'Les biens déjà affichés restent consultables ; les nouvelles fiches, photos et enregistrements attendront le réseau.'
+      : 'Vos biens et photos s’afficheront dès le retour du réseau. Pour vos rendez-vous, gardez des références hors connexion (Réglages).';
+    retry.textContent = 'Réessayer'; retry.dataset.act = 'retry';
+  }
 }
 function initOffline() {
-  $('#offline-retry').onclick = () => reload().catch(() => {});
-  window.addEventListener('offline', () => setOffline(true));
-  window.addEventListener('online', () => { if (offline) reload().catch(() => {}); });
+  $('#offline-retry').onclick = async (e) => {
+    if (e.currentTarget.dataset.act === 'unlock') { if (await offline.unlock()) reload().catch(() => {}); return; }
+    reload().catch(() => {});
+  };
+  window.addEventListener('offline', () => { if (!offline.isServing()) reload().catch(() => setOffline(true)); });
+  window.addEventListener('online', async () => {
+    if (!offline_) return;
+    offline.setServing(false);
+    try { await reload(); } catch { return; }
+    // Retour du réseau : les données du serveur remplacent l'affichage local ; rien à renvoyer (lecture seule)
+    if (offline.unlocked() && offline.count()) offline.refresh({ quiet: true });
+  });
+  offline.onChange(() => { if (offline_) setOffline(true); });
   if (!navigator.onLine) setOffline(true);
+  // Références gardées depuis plus de 7 jours : proposer de les actualiser
+  const t = offline.refreshedAt();
+  if (navigator.onLine && offline.count() && t && Date.now() - t > 7 * 864e5) {
+    toast(`Références hors connexion actualisées le ${offline.when(t)}.`, { action: 'Actualiser', onAction: () => offline.refresh() });
+  }
 }
 
 // Installation comme application : le service worker exige HTTPS (ou localhost pour les essais)
