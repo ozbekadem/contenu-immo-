@@ -8,7 +8,7 @@
 // · Aucune estimation calculée : la fourchette est encodée à la main. Un prix demandé n'est jamais mélangé à un
 //   prix réellement obtenu, ni une vente à une location ; les statistiques ne comptent que les prix obtenus.
 // · Le brouillon (y compris les photos du bien) reste sur cet appareil ; il est effacé à la déconnexion.
-import { store, marketStats, computeResults } from './store.js';
+import { store, marketStats, computeResults, originOf } from './store.js';
 import { hydratePhotos } from './api.js';
 import { txDate } from './commercial.js';
 import { esc, number, euro, obtainedOf, askedOf, haversine } from './format.js';
@@ -23,6 +23,8 @@ import { PROPERTY_TYPES, CONDITIONS, PEB } from './validate.js';
 const LS = 'mpm_report_v1';
 const LS_AG = 'mpm_agency_v1';
 const MAX_PHOTOS = 6;
+// En dessous de ce nombre de montants obtenus, les statistiques sont signalées comme peu représentatives.
+export const FEW_REFS = 5;
 export const SECTIONS = [
   ['bien', 'Présentation du bien'], ['photos', 'Photos sélectionnées'], ['carte', 'Carte des références'],
   ['marche', 'Marché local'], ['comparaison', 'Biens comparables'], ['estimation', 'Fourchette d’estimation'],
@@ -68,22 +70,45 @@ function collect() {
   const st = store.state, kind = d.kind;
   const center = st.search?.mode === 'radius' ? st.search : null;
   const state = { ...st, kind, similar: kind === 'vente' ? st.similar : null };
-  const base = computeResults(state, { origin: 'all' });
-  const market = marketStats(state, base, 'marche').find((b) => b.kind === kind) || null;
-  const mine = marketStats(state, base, 'moi').find((b) => b.kind === kind) || null;
-  const picked = compareSelection().map((x) => {
+  let base = computeResults(state, { origin: 'all' });
+  const picked0 = compareSelection().map((x) => {
     const f = store.findUnit(x.unitId);
     const tx = f?.unit.transactions.find((t) => t.id === x.txId);
     return tx ? { address: f.address, unit: f.unit, tx } : null;
   }).filter(Boolean);
+  // Données fictives et réelles ne sont jamais mélangées : dès qu'une donnée réelle figure dans le rapport,
+  // les fiches de démonstration sont écartées de la carte et des statistiques, et refusées dans la comparaison.
+  const hasReal = base.some((r) => r.txs.some((t) => !t.is_demo)) || picked0.some((x) => !x.tx.is_demo);
+  if (hasReal) base = base.map((r) => ({ ...r, txs: r.txs.filter((t) => !t.is_demo) })).filter((r) => r.txs.length);
+  const market = marketStats(state, base, 'marche').find((b) => b.kind === kind) || null;
+  const mine = marketStats(state, base, 'moi').find((b) => b.kind === kind) || null;
+  const picked = picked0;
   const items = [...picked.filter((x) => x.tx.kind === kind && x.tx.origin !== 'marche'), ...picked.filter((x) => x.tx.kind === kind && x.tx.origin === 'marche')];
   items.forEach((x, i) => { x.n = i + 1; });
   const otherKind = picked.length - items.length;
   const ids = new Set(items.map((x) => x.address.id));
   const around = [];
   for (const r of base) if (!ids.has(r.address.id) && !around.some((a) => a.address.id === r.address.id)) around.push(r);
-  const demo = items.some((x) => x.tx.is_demo) || base.some((r) => r.txs.some((t) => t.is_demo));
-  return { st, kind, center, base, market, mine, items, otherKind, around: around.slice(0, 80), demo };
+  const demo = !hasReal && (items.length > 0 || base.length > 0);
+  const demoItems = hasReal ? items.filter((x) => x.tx.is_demo).length : 0;
+  if (market) market.period = period(base, 'marche', kind);
+  if (mine) mine.period = period(base, 'moi', kind);
+  return { st, kind, center, base, market, mine, items, otherKind, around: around.slice(0, 80), demo, demoItems };
+}
+
+// Période couverte par les montants réellement obtenus qui entrent dans les statistiques (mêmes règles que
+// marketStats : une transaction par résultat, montant obtenu connu). Aucune date n'est exclue d'office.
+const monthYear = (iso, prec) => (prec === 'annee' ? iso.slice(0, 4) : new Intl.DateTimeFormat('fr-BE', { month: 'long', year: 'numeric' }).format(new Date(`${iso.slice(0, 10)}T12:00:00`)));
+function period(base, origin, kind) {
+  const ds = [];
+  for (const r of base) {
+    const t = r.txs.find((x) => originOf(x) === origin && x.kind === kind);
+    if (t && (kind === 'vente' ? t.price : t.rent) > 0 && t.tx_date) ds.push(t);
+  }
+  if (!ds.length) return '';
+  ds.sort((a, b) => a.tx_date.localeCompare(b.tx_date));
+  const a = monthYear(ds[0].tx_date, ds[0].tx_date_precision), b = monthYear(ds.at(-1).tx_date, ds.at(-1).tx_date_precision);
+  return a === b ? a : `de ${a} à ${b}`;
 }
 
 function scopeText(c) {
@@ -106,6 +131,7 @@ export function problems(c = collect()) {
   if (!d.date) out.push(['date', 'Indiquez la date du rapport.']);
   if (S.photos && !d.photos.length) out.push(['photos', 'Section « Photos » : ajoutez au moins une photo, ou décochez la section.']);
   if (S.comparaison && !c.items.length) out.push(['comparaison', `Section « Biens comparables » : choisissez 1 à 4 ${c.kind === 'vente' ? 'ventes' : 'locations'} avec « Comparer » dans la liste, ou décochez la section.`]);
+  if (c.demoItems) out.push(['demo', `Données fictives : ${c.demoItems > 1 ? `${c.demoItems} biens comparés sont` : '1 bien comparé est'} une fiche de démonstration. Retirez-${c.demoItems > 1 ? 'les' : 'le'} de la comparaison : un rapport professionnel ne mélange jamais données fictives et réelles.`]);
   if (S.carte && !c.center && !c.items.length && !c.around.length) out.push(['carte', 'Section « Carte » : aucune référence à situer. Recherchez l’adresse du bien ou décochez la section.']);
   if (S.estimation) {
     const { low, high } = d.estimate;
@@ -226,7 +252,7 @@ function blocks(c) {
         <div><span>Références</span><b>${M.n}</b><em>${V ? 'ventes' : 'locations'}</em></div>
         <div><span>${V ? 'Prix médian obtenu' : 'Loyer médian obtenu'}</span><b>${M.med == null ? '—' : euro(Math.round(M.med))}</b><em>${M.nObt ? `sur ${w(M.nObt)}` : 'aucun montant obtenu'}</em></div>
         <div><span>Médian au m²</span><b>${M.m2 == null ? '—' : V ? `${number(Math.round(M.m2))} €/m²` : `${nf1.format(M.m2)} €/m²`}</b><em>${M.nm2 ? `sur ${w(M.nm2)} avec surface` : 'surface inconnue'}</em></div>
-      </div>${M.askOnly ? `<p class="rp-note">${M.askOnly} annonce${M.askOnly > 1 ? 's' : ''} sans ${V ? 'prix' : 'loyer'} obtenu : non ${M.askOnly > 1 ? 'comptées' : 'comptée'}.</p>` : ''}</div>`;
+      </div>${M.period ? `<p class="rp-period">Période des ${V ? 'ventes' : 'locations'} comptées : <b>${esc(M.period)}</b></p>` : ''}${M.nObt && M.nObt < FEW_REFS ? `<p class="rp-few">Peu de références (${M.nObt}) : chiffres indicatifs, à interpréter avec prudence.</p>` : ''}${M.askOnly ? `<p class="rp-note">${M.askOnly} annonce${M.askOnly > 1 ? 's' : ''} sans ${V ? 'prix' : 'loyer'} obtenu : non ${M.askOnly > 1 ? 'comptées' : 'comptée'}.</p>` : ''}</div>`;
     };
     b(`<div class="rp-market">${card(c.market, 'Références du marché', 'mk')}${card(c.mine, 'Mes transactions', 'mine')}</div>
       <p class="rp-note">${n} référence${n > 1 ? 's' : ''} dans la sélection. Seuls les ${c.kind === 'vente' ? 'prix de vente' : 'loyers'} réellement obtenus sont comptés, jamais les prix d’annonce ; ${c.kind === 'vente' ? 'les locations' : 'les ventes'} ne sont pas mélangées à ces chiffres. Les références du marché et mes transactions sont présentées séparément.${c.market?.demo || c.mine?.demo ? ' Chiffres calculés sur des données de démonstration.' : ''}</p>`);
@@ -289,7 +315,7 @@ function compareTable(c) {
 }
 
 // ---------------------------------------------------------------- carte (Leaflet, non interactive)
-let mapEl = null, rmap = null, layer = null, pending = 0, tilesDone = Promise.resolve();
+let mapEl = null, rmap = null, layer = null, pending = 0, tileErrors = 0, tilesDone = Promise.resolve(true);
 function ensureMap() {
   if (rmap) return;
   mapEl = document.createElement('div');
@@ -300,7 +326,7 @@ function ensureMap() {
   rmap.attributionControl.setPrefix(false);
   const base = makeBasemap(localStorage.getItem('mpm_basemap') || store.config.basemap);
   base.addTo(rmap);
-  const watch = (l) => { l.on('loading', () => { pending++; }); l.on('load', () => { pending = Math.max(0, pending - 1); }); };
+  const watch = (l) => { l.on('loading', () => { pending++; }); l.on('load', () => { pending = Math.max(0, pending - 1); }); l.on('tileerror', () => { tileErrors++; }); };
   if (base.eachLayer) base.eachLayer(watch); else watch(base);
   layer = L.layerGroup().addTo(rmap);
 }
@@ -330,9 +356,17 @@ function drawMap(c) {
     rmap.fitBounds(L.latLngBounds(core).pad(0.35), { maxZoom: 16, animate: false });
   } else if (pts.length > 1) rmap.fitBounds(L.latLngBounds(pts).pad(0.15), { maxZoom: 16, animate: false });
   else if (pts.length) rmap.setView(pts[0], 15, { animate: false });
+  tileErrors = 0;
+  // vrai quand tout le fond de carte est arrivé ; faux après 15 s d'attente ou si des morceaux ont échoué
   tilesDone = new Promise((res) => {
     const t0 = Date.now();
-    const tick = () => (pending === 0 || Date.now() - t0 > 15000 ? res() : setTimeout(tick, 150));
+    const tick = () => {
+      const inView = mapEl.querySelectorAll('.leaflet-tile').length;
+      const loaded = mapEl.querySelectorAll('.leaflet-tile-loaded').length;
+      if (pending === 0 && loaded >= inView) res(tileErrors === 0 && inView > 0);
+      else if (Date.now() - t0 > 15000) res(false);
+      else setTimeout(tick, 150);
+    };
     setTimeout(tick, 250);
   });
 }
@@ -391,7 +425,7 @@ function showProblems(c) {
   if (sum) {
     const nm = c.items.filter((x) => x.tx.origin !== 'marche').length, nk = c.items.length - nm;
     sum.innerHTML = `<b>${c.items.length} bien${c.items.length > 1 ? 's' : ''} comparé${c.items.length > 1 ? 's' : ''}</b> : ${nm} de mes transactions, ${nk} référence${nk > 1 ? 's' : ''} du marché.${c.otherKind ? ` ${c.otherKind} ${c.kind === 'vente' ? 'location' : 'vente'}${c.otherKind > 1 ? 's' : ''} non reprise${c.otherKind > 1 ? 's' : ''}.` : ''}<br>
-      <small>Sélection pour la carte et le marché : ${esc(scopeText(c))} · ${c.base.length} référence${c.base.length > 1 ? 's' : ''}.</small>`;
+      <small>Sélection pour la carte et le marché : ${esc(scopeText(c))} · ${c.base.length} référence${c.base.length > 1 ? 's' : ''}. Aucune transaction n’est écartée selon son ancienneté : vous choisissez librement vos comparables.</small>`;
   }
 }
 
@@ -456,7 +490,7 @@ function editorHtml() {
     <textarea data-k="recommandations" rows="5" maxlength="3000" aria-label="Recommandations" placeholder="Une idée par ligne ; une ligne commençant par « - » devient une puce.">${esc(d.recommandations)}</textarea></fieldset>
   <details class="rp-fs rp-agency"><summary>Identification de l’agence</summary>
     ${['name:Nom de l’agence', 'title:Titre professionnel', 'ipi:N° IPI', 'address:Adresse', 'phone:Téléphone', 'email:E-mail', 'web:Site internet', 'agent:Agent signataire', 'city:Ville (« Fait à »)'].map((x) => { const [k, l] = x.split(':'); return `<label class="rp-f"><span>${l}</span><input type="text" data-ag="${k}" value="${esc(ag[k] || '')}"></label>`; }).join('')}
-    <div class="rp-logo-row"><label class="btn btn-secondary"><input type="file" accept="image/png,image/jpeg,image/webp" id="rp-logo-input" hidden>Logo (image)…</label>${ag.logo ? '<button type="button" class="link-btn" data-act="logo-rm">Retirer le logo</button>' : '<small>À défaut, le nom de l’agence sert de logo.</small>'}</div>
+    <div class="rp-logo-row"><label class="btn btn-secondary"><input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" id="rp-logo-input" hidden>Logo officiel (PNG, SVG, JPEG)…</label>${ag.logo ? '<button type="button" class="link-btn" data-act="logo-rm">Retirer le logo</button>' : '<small>À défaut, le nom de l’agence sert de logo.</small>'}</div>
     <p class="rp-hint">Gardée sur cet appareil pour les prochains rapports.</p>
   </details>`;
 }
@@ -469,13 +503,23 @@ function photoListHtml() {
 function get(path) { return path.split('.').reduce((o, k) => o?.[k], d); }
 function set(path, v) { const ks = path.split('.'); const last = ks.pop(); ks.reduce((o, k) => o[k], d)[last] = v; }
 
-async function resize(file, max = 1400) {
+// Logo officiel : la transparence d'un PNG ou d'un SVG est conservée (pas de fond ajouté).
+async function readLogo(file) {
+  if (file.type === 'image/svg+xml') {
+    if (file.size > 300000) throw new Error('trop lourd');
+    const txt = await file.text();
+    if (/<script|\bon\w+\s*=|javascript:/i.test(txt)) throw new Error('svg refusé');
+    return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(txt)))}`;
+  }
+  return resize(file, 800, file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png');
+}
+async function resize(file, max = 1400, type = 'image/jpeg') {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
   const cv = document.createElement('canvas');
   cv.width = Math.round(bmp.width * s); cv.height = Math.round(bmp.height * s);
   cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-  return cv.toDataURL('image/jpeg', 0.8);
+  return type === 'image/png' ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.8);
 }
 
 function bindEditor() {
@@ -504,7 +548,8 @@ function bindEditor() {
       $('#rp-photo-list').innerHTML = photoListHtml(); save(); render();
     }
     if (t.id === 'rp-logo-input' && t.files[0]) {
-      try { ag.logo = await resize(t.files[0], 600); save(); refreshEditor(); render(); } catch { toast('Logo illisible (PNG ou JPEG).', { type: 'err' }); }
+      try { ag.logo = await readLogo(t.files[0]); save(); refreshEditor(); render(); } catch { toast('Logo illisible (PNG, JPEG ou SVG de moins de 300 Ko).', { type: 'err' }); }
+      t.value = '';
       t.value = '';
     }
   });
@@ -564,8 +609,9 @@ export async function ready() {
   await document.fonts?.ready;
   await Promise.all([...pagesEl.querySelectorAll('img')].map((img) => (img.complete && img.naturalWidth) || (!img.src && !img.dataset.photo) ? null
     : new Promise((res) => { img.addEventListener('load', res, { once: true }); img.addEventListener('error', res, { once: true }); setTimeout(res, 8000); })));
-  await tilesDone;
+  return tilesDone; // vrai si la carte est complète
 }
+export const mapComplete = () => tilesDone;
 async function generate() {
   render();
   const p = problems(lastCollect);
@@ -578,8 +624,14 @@ async function generate() {
   const btn = root.querySelector('[data-act=pdf]');
   btn.disabled = true;
   toast('Préparation du PDF…', { duration: 2500 });
-  await ready();
+  const mapOk = await ready();
   btn.disabled = false;
+  if (d.sections.carte && lastCollect && !mapOk) {
+    const msg = navigator.onLine === false
+      ? 'Hors connexion : le fond de la carte n’a pas pu être chargé. Générer le PDF quand même ?\n\nConseil : reconnectez-vous puis relancez, ou décochez la section « Carte ».'
+      : 'La carte n’est pas entièrement chargée (connexion lente). Générer le PDF quand même ?\n\nConseil : patientez quelques secondes puis relancez, ou décochez la section « Carte ».';
+    if (!confirm(msg)) { toast('PDF non généré : la carte n’est pas complète.', { type: 'err' }); return; }
+  }
   const old = document.title;
   document.title = fileName();
   window.addEventListener('afterprint', () => { document.title = old; }, { once: true });

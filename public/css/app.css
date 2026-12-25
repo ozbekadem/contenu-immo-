@@ -779,3 +779,67 @@ body.client-mode .detail-actions, body.client-mode [data-act=edit], body.client-
   .lb-client { font-size: 12px; }
 }
 @media (max-width: 380px) { .client-btn[aria-pressed=false] span { display: none; } }
+
+/* ==========================================================================
+   Phase 7 : ergonomie (smartphone d'abord)
+   ========================================================================== */
+/* Le formulaire ne dépasse jamais la largeur de l'écran */
+.editor-shell { grid-template-columns: minmax(0, 1fr); }
+.editor-head h2 { min-width: 0; }
+.editor-inner, .editor-inner > *, .editor-inner .card { min-width: 0; }
+.card { grid-template-columns: minmax(0, 1fr); }
+.grid-2, .kind-toggle { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 380px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
+.origin-toggle { max-width: 100%; }
+.origin-toggle button { min-width: 0; white-space: normal; line-height: 1.15; }
+.date-mode { max-width: 100%; flex-wrap: wrap; }
+.date-mode button { white-space: normal; min-width: 0; }
+
+/* Barre de filtres : une seule ligne sur smartphone (défilement horizontal si besoin) */
+.toolbar-row { display: contents; }
+.filters-actions { position: sticky; bottom: -12px; background: var(--card); padding: 10px 0 12px; margin-bottom: -12px; border-top: 1px solid var(--line); }
+@media (max-width: 899px) {
+  .toolbar { padding: 6px 10px; gap: 6px; }
+  .toolbar-row { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
+  .toolbar-row::-webkit-scrollbar { display: none; }
+  .toolbar-row > * { flex: none; }
+  .toolbar-row .chip, .toolbar-row .link-btn { white-space: nowrap; }
+  .toolbar-row .seg button { min-height: 36px; }
+  .toolbar-row .chip { min-height: 38px; }
+  .client-btn[aria-pressed=false] span { display: none; }
+  .client-btn[aria-pressed=false] { padding: 0; width: 42px; justify-content: center; }
+  /* Recherche active : deux lignes compactes au lieu de trois */
+  .context { padding: 6px 6px 6px 10px; gap: 4px 6px; flex-wrap: wrap; }
+  .context-text { flex: 1 1 100%; min-width: 0; font-size: 13.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .context-text br { display: none; }
+  .context-text small { font-size: 12px; margin-left: 4px; }
+  .context .seg button { min-height: 32px; }
+  .context .icon-btn { width: 36px; height: 36px; }
+  .filters-panel { max-height: 62vh; }
+  /* Comparaison : une ligne au lieu de deux, la carte et la liste gardent leur place */
+  .cmp-tray { flex-wrap: nowrap; gap: 8px; padding: 6px 8px calc(6px + var(--safe-b)); }
+  .cmp-tray-head { width: auto; flex: none; order: 0; display: contents; }
+  .cmp-tray-title { flex: none; font-size: 13px; order: 0; margin: 0; }
+  .cmp-tray .cmp-new { order: 2; font-size: 12.5px; padding: 0 6px; min-height: 36px; white-space: nowrap; }
+  .cmp-tray .cmp-go { order: 3; flex: none; min-height: 38px; padding: 0 12px; }
+  .cmp-chips { order: 1; flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 6px; }
+  .cmp-chips::-webkit-scrollbar { display: none; }
+  .cmp-chip { flex: none; max-width: 128px; }
+}
+@media (max-width: 380px) { .cmp-tray-title .m-only { display: none; } }
+/* La page ne s'élargit jamais au-delà de l'écran, quel que soit le contenu */
+.app { grid-template-columns: minmax(0, 1fr); }
+.topbar, .toolbar, .context, .cmp-tray { min-width: 0; max-width: 100vw; }
+@media (max-width: 899px) {
+  /* En-tête de liste : deux lignes courtes, jamais coupées en mode replié */
+  .results-head { padding: 12px 12px 8px 16px; min-height: 60px; }
+  .results-count, .results-sort { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .results-count { font-size: 16px; }
+  .results-sort { font-size: 12.5px; }
+  .results-toggle { padding: 8px 12px; font-size: 13.5px; white-space: nowrap; }
+}
+@media (max-width: 380px) {
+  .editor-head { gap: 4px; padding-left: 6px; padding-right: 8px; }
+  .editor-head h2 { font-size: 15.5px; }
+  .layout-switch { font-size: 13px; padding: 0 8px; }
+}

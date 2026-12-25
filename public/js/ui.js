@@ -3,15 +3,36 @@ import { esc } from './format.js';
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
-export function toast(message, { type = 'info', action, onAction, duration = 4000 } = {}) {
+// Les messages se placent au-dessus de ce qui est fixé en bas de l'écran (bouton
+// Enregistrer, bandeau de comparaison, liste repliée) et disparaissent seuls ;
+// un toucher sur le message le ferme tout de suite.
+function toastOffset() {
+  let top = innerHeight;
+  for (const sel of ['.editor:not([hidden]) .editor-foot', '#cmp-tray:not([hidden])', '#results[data-state=peek]']) {
+    for (const el of document.querySelectorAll(sel)) {
+      const r = el.getBoundingClientRect();
+      if (r.height && r.top < top && r.top > innerHeight * 0.5) top = r.top;
+    }
+  }
+  return Math.max(0, innerHeight - top);
+}
+
+export function toast(message, { type = 'info', action, onAction, duration } = {}) {
+  // confirmations brèves ; erreurs et messages avec action restent un peu plus longtemps
+  duration ??= type === 'err' ? 6000 : action ? 6000 : 3500;
+  const box = $('#toasts');
   const el = document.createElement('div');
   el.className = `toast ${type}`;
   el.setAttribute('role', type === 'err' ? 'alert' : 'status');
   el.innerHTML = `<span>${esc(message)}</span>${action ? `<button class="btn" type="button">${esc(action)}</button>` : ''}`;
-  const close = () => el.remove();
+  let timer;
+  const close = () => { clearTimeout(timer); el.remove(); };
+  el.addEventListener('click', (e) => { if (!e.target.closest('button')) close(); });
   if (action) el.querySelector('button').addEventListener('click', () => { close(); onAction?.(); });
-  $('#toasts').append(el);
-  setTimeout(close, duration);
+  box.style.bottom = `calc(${toastOffset() + 12}px + ${toastOffset() ? '0px' : 'var(--safe-b)'})`;
+  while (box.children.length >= 3) box.firstElementChild.remove();
+  box.append(el);
+  timer = setTimeout(close, duration);
   return close;
 }
 

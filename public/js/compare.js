@@ -117,7 +117,7 @@ function renderTray() {
   document.body.classList.toggle('cmp-on', list.length > 0);
   if (!list.length) { tray.innerHTML = ''; return; }
   tray.innerHTML = `<div class="cmp-tray-head"><span class="cmp-tray-title"><span class="d-only">Comparaison · </span>${list.length}/${MAX}<span class="m-only"> biens</span><small>${list.length < 2 ? 'Choisissez au moins 2 biens' : 'Prêt à comparer'}</small></span>
-      <button type="button" class="btn btn-ghost cmp-new" data-act="new">Nouvelle comparaison</button>
+      <button type="button" class="btn btn-ghost cmp-new" data-act="new" aria-label="Nouvelle comparaison : vider la sélection"><span class="d-only">Nouvelle comparaison</span><span class="m-only">Vider</span></button>
       <button type="button" class="btn btn-primary cmp-go" data-act="go" ${list.length < 2 ? 'disabled' : ''}>Comparer${list.length >= 2 ? ` ${list.length}` : ''}</button></div>
     <div class="cmp-chips" role="list">${list.map((x) => `<span class="cmp-chip${x.tx.origin === 'marche' ? ' mk' : ''}" role="listitem">${coverOf(x.tx) ? `<img class="skel" data-photo="${coverOf(x.tx)}" alt="">` : '<span class="ph" aria-hidden="true"></span>'}
       <span class="nm">${esc(streetLine(x.address))}</span>
@@ -206,11 +206,11 @@ function renderView() {
   const expl = `${mixed ? 'Ventes et locations : écarts calculés séparément, jamais entre un prix et un loyer.' : `${kinds.has('vente') ? 'Ventes' : 'Locations'} : écarts par rapport au bien de référence.`}${center ? ` Distances à vol d’oiseau depuis l’adresse recherchée : ${esc(center.label)}.` : ''}`;
   view.innerHTML = `<header class="cmp-bar">
       <div class="cmp-title"><h2 id="cmp-title">Comparaison de ${list.length} biens</h2><small class="d-only">${expl}</small></div>
-      <button type="button" class="btn btn-ghost d-only" data-act="new">Nouvelle comparaison</button>
+      <button type="button" class="btn btn-ghost d-only" data-act="new" aria-label="Nouvelle comparaison : vider la sélection"><span class="d-only">Nouvelle comparaison</span><span class="m-only">Vider</span></button>
       ${isClient() ? '' : '<button type="button" class="btn btn-secondary" data-act="open-report">Rapport PDF</button>'}
       <button type="button" class="btn btn-secondary" data-act="close">Fermer</button></header>
     <div class="cmp-scroll" id="cmp-scroll">
-      <div class="cmp-intro m-only"><span>${mixed ? 'Ventes et locations : écarts séparés.' : 'Écarts par rapport au bien de référence.'}${center ? ' Distances à vol d’oiseau depuis l’adresse recherchée.' : ''}</span><button type="button" class="btn btn-ghost" data-act="new">Nouvelle comparaison</button></div>
+      <div class="cmp-intro m-only"><span>${mixed ? 'Ventes et locations : écarts séparés.' : 'Écarts par rapport au bien de référence.'}${center ? ' Distances à vol d’oiseau depuis l’adresse recherchée.' : ''}</span><button type="button" class="btn btn-ghost" data-act="new" aria-label="Nouvelle comparaison : vider la sélection"><span class="d-only">Nouvelle comparaison</span><span class="m-only">Vider</span></button></div>
       <table class="cmp-table" aria-labelledby="cmp-title">${rows.join('')}</table>
       <p class="cmp-note">« Inconnu » : information non encodée, jamais devinée ni comptée comme 0. Aucune estimation : seuls les montants encodés sont affichés.
       Un prix demandé n’est jamais comparé à un prix obtenu, ni un prix de vente à un loyer. Vos notes et vos sources ne figurent jamais dans ce tableau.${isClient() ? ' Mode client : adresses sans numéro, distances arrondies.' : ''}</p></div>`;
