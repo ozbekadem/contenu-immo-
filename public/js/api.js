@@ -27,7 +27,8 @@ async function timedFetch(input, init = {}) {
   const t = AbortSignal.timeout(init.method && init.method !== 'GET' ? 60000 : 20000);
   const signal = init.signal && AbortSignal.any ? AbortSignal.any([init.signal, t]) : (init.signal || t);
   try {
-    return await fetch(input, { ...init, signal });
+    // Phase 8 : aucune réponse du serveur (données, photos) n'est gardée en clair dans le cache du navigateur
+    return await fetch(input, { ...init, signal, cache: 'no-store' });
   } catch (e) {
     netFailures++;
     throw e;
@@ -268,7 +269,7 @@ async function uploadPhoto(id, blob) {
   if (!user) { onUnauthorized(); throw new ApiError('Session expirée : reconnectez-vous.', 401); }
   const type = blob.type || 'image/jpeg';
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) throw new ApiError('Format de photo non pris en charge (JPEG, PNG ou WebP).', 400);
-  await run(() => sb.storage.from('photos').upload(photoPath(user.id, id), blob, { contentType: type, upsert: true, cacheControl: '3600' }));
+  await run(() => sb.storage.from('photos').upload(photoPath(user.id, id), blob, { contentType: type, upsert: true, cacheControl: '0' }));
   await run(() => sb.from('photos').upsert({ id, mime: type, bytes: blob.size }, { onConflict: 'id', ignoreDuplicates: true }));
   return { ok: true, id };
 }

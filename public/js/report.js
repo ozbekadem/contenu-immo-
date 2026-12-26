@@ -19,6 +19,7 @@ import { makeBasemap } from './map.js';
 import { radiusLabel } from './results.js';
 import { similarLabel } from './market.js';
 import { PROPERTY_TYPES, CONDITIONS, PEB } from './validate.js';
+import * as offline from './offline.js';
 
 const LS = 'mpm_report_v1';
 const LS_AG = 'mpm_agency_v1';
@@ -93,7 +94,9 @@ function collect() {
   const demoItems = hasReal ? items.filter((x) => x.tx.is_demo).length : 0;
   if (market) market.period = period(base, 'marche', kind);
   if (mine) mine.period = period(base, 'moi', kind);
-  return { st, kind, center, base, market, mine, items, otherKind, around: around.slice(0, 80), demo, demoItems };
+  // Rapport préparé hors connexion : seules les références téléchargées sur l'appareil sont connues
+  const off = offline.isServing() ? { n: offline.count(), at: offline.when(offline.refreshedAt()) } : null;
+  return { st, kind, center, base, market, mine, items, otherKind, around: around.slice(0, 80), demo, demoItems, off };
 }
 
 // Période couverte par les montants réellement obtenus qui entrent dans les statistiques (mêmes règles que
@@ -110,6 +113,8 @@ function period(base, origin, kind) {
   const a = monthYear(ds[0].tx_date, ds[0].tx_date_precision), b = monthYear(ds.at(-1).tx_date, ds.at(-1).tx_date_precision);
   return a === b ? a : `de ${a} à ${b}`;
 }
+
+const offNote = (c) => `<p class="rp-offline">Rapport préparé hors connexion : les statistiques et la carte portent uniquement sur les ${c.off.n} référence${c.off.n > 1 ? 's' : ''} téléchargée${c.off.n > 1 ? 's' : ''} sur l’appareil (actualisée${c.off.n > 1 ? 's' : ''} le ${esc(c.off.at)}), et non sur l’ensemble des références de l’agence.</p>`;
 
 function scopeText(c) {
   const s = c.st.search, f = c.st.filters, bits = [];
@@ -236,6 +241,7 @@ function blocks(c) {
   }
   if (S.carte) {
     h('Carte des références', esc(scopeText(c)));
+    if (c.off) b(offNote(c));
     b(`<div class="rp-map-slot"></div>
       <div class="rp-legend">${c.center ? '<span><i class="lg lg-subject"></i>Bien à estimer</span>' : ''}
         <span><i class="lg lg-mine">1</i>Mes transactions comparées</span><span><i class="lg lg-mk">2</i>Références du marché comparées</span>
@@ -244,6 +250,7 @@ function blocks(c) {
   }
   if (S.marche) {
     h('Marché local', esc(`Sélection : ${scopeText(c)}.`));
+    if (c.off) b(offNote(c));
     const n = c.base.length;
     const card = (M, title, cls) => {
       if (!M) return `<div class="rp-kpis ${cls}"><h3>${title}</h3><p class="rp-note">Aucune ${c.kind === 'vente' ? 'vente' : 'location'} dans la sélection.</p></div>`;
@@ -425,7 +432,7 @@ function showProblems(c) {
   if (sum) {
     const nm = c.items.filter((x) => x.tx.origin !== 'marche').length, nk = c.items.length - nm;
     sum.innerHTML = `<b>${c.items.length} bien${c.items.length > 1 ? 's' : ''} comparé${c.items.length > 1 ? 's' : ''}</b> : ${nm} de mes transactions, ${nk} référence${nk > 1 ? 's' : ''} du marché.${c.otherKind ? ` ${c.otherKind} ${c.kind === 'vente' ? 'location' : 'vente'}${c.otherKind > 1 ? 's' : ''} non reprise${c.otherKind > 1 ? 's' : ''}.` : ''}<br>
-      <small>Sélection pour la carte et le marché : ${esc(scopeText(c))} · ${c.base.length} référence${c.base.length > 1 ? 's' : ''}. Aucune transaction n’est écartée selon son ancienneté : vous choisissez librement vos comparables.</small>`;
+      ${c.off ? `<small class="rp-off-warn">Hors connexion : statistiques limitées aux ${c.off.n} références téléchargées sur l’appareil.</small><br>` : ''}<small>Sélection pour la carte et le marché : ${esc(scopeText(c))} · ${c.base.length} référence${c.base.length > 1 ? 's' : ''}. Aucune transaction n’est écartée selon son ancienneté : vous choisissez librement vos comparables.</small>`;
   }
 }
 

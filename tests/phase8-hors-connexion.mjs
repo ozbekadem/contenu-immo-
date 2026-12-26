@@ -385,6 +385,30 @@ await step('Verrouillage automatique après 15 minutes en arrière-plan ; affich
   await ctx.close();
 });
 
+await step('Rapport hors connexion : mention claire que les statistiques portent sur les seules références téléchargées ; aucun cache en clair', async () => {
+  const { ctx, page } = await device('desktop');
+  await around(page); await settle(page);
+  await keep(page, ['A', 'B', 'C']);
+  const openRp = async () => { await page.evaluate(async () => (await import('/js/report.js')).openReport()); await page.waitForSelector('#report:not([hidden]) .rp-page', { state: 'attached' }); await settle(page, 800); };
+  await openRp();
+  assert.ok(!/préparé hors connexion/.test(await page.locator('#rp-pages').innerText()), 'en ligne : pas de mention');
+  await page.evaluate(async () => (await import('/js/report.js')).closeReport());
+  await goOffline(ctx, page);
+  await page.click('#offline-retry'); await password(page);
+  await page.waitForSelector('#offline-banner:has-text("Consultation hors connexion")');
+  await around(page); await settle(page);
+  await openRp();
+  const t = (await page.locator('#rp-pages').innerText()).replace(/\s+/g, ' ');
+  assert.match(t, /Rapport préparé hors connexion : les statistiques et la carte portent uniquement sur les 3 références téléchargées sur l’appareil/);
+  assert.match(await page.locator('#rp-refs-sum').innerText(), /limitées aux 3 références téléchargées/);
+  await page.locator('#report .rp-page').filter({ hasText: 'Marché local' }).first().screenshot({ path: `${SHOTS}phase8-05-rapport-hors-connexion.png` });
+  // Caches : rien de privé dans le cache de l'application ; photos envoyées sans durée de cache
+  const cached = await page.evaluate(async () => { const out = []; for (const k of await caches.keys()) for (const r of await (await caches.open(k)).keys()) out.push(new URL(r.url)); return out.filter((u) => u.origin !== location.origin || !/^\/(js|css|vendor|icons|data)\/|^\/$|^\/manifest/.test(u.pathname)).map(String); });
+  assert.deepEqual(cached, [], `cache de l’application limité à l’interface : ${cached}`);
+  assert.equal(psql(`select coalesce(metadata->>'cacheControl', '') from storage.objects where name like '%${ids.photos[1]}'`), 'max-age=0', 'photo envoyée sans durée de cache');
+  await ctx.close();
+});
+
 {
   const ctx = await browser.newContext(); const page = await ctx.newPage();
   await login(page); await cleanup(page); await ctx.close();

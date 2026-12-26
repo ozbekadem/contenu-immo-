@@ -161,7 +161,7 @@ export async function restoreBackup(file, onProgress = () => {}) {
   for (const ph of restored) {
     onProgress(`Photos ${++i}/${restored.length}…`);
     await run(() => sb.storage.from('photos').upload(`${user.id}/${ph.id}`, new Blob([entries.get(fileOf(ph))], { type: ph.mime }),
-      { contentType: ph.mime, upsert: true, cacheControl: '3600' }));
+      { contentType: ph.mime, upsert: true, cacheControl: '0' }));
   }
   const txIds = new Set(txs.map((t) => t.id));
   await upsert('photos', restored.map((ph) => ({ ...ph, transaction_id: null })));

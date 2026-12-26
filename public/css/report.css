@@ -224,3 +224,5 @@ body > .rp-map { position: absolute; left: -9999px; top: 0; width: 182mm; height
 .rp-period { margin: 2mm 0 0; font-size: 7.6pt; color: var(--iv-k); }
 .rp-period b { font-weight: 700; }
 .rp-few { margin: 1.5mm 0 0; font-size: 7.4pt; color: #6b5a00; font-style: italic; padding-left: 2.4mm; border-left: 0.6mm solid var(--iv-y); }
+.rp-offline { margin: 0 0 2.5mm; padding: 2mm 3mm; font-size: 7.8pt; font-weight: 600; color: var(--iv-k); background: #fff7c2; border-left: 0.8mm solid var(--iv-y); }
+.rp-off-warn { color: #8a5a00; font-weight: 600; }
