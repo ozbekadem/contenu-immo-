@@ -37,10 +37,10 @@ export function versDateLocale(iso: string | null | undefined): string {
 }
 
 /** « AAAA-MM-JJ » → ISO à l'heure indiquée (9 h par défaut, heure de début des appels). */
-export function depuisDateLocale(jour: string, heure = 9): string | null {
+export function depuisDateLocale(jour: string, heure = 9, minutes = 0): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(jour)
   if (!m) return null
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), heure).toISOString()
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), heure, minutes).toISOString()
 }
 
 /** Date belge JJ/MM/AAAA (V2 : partout dans l'application). */

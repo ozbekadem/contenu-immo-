@@ -14,6 +14,7 @@ import { dateBe, debutJour, ecartJours } from '@/domain/dates'
 import { LIBELLE_ACTION } from '@/domain/resultats'
 import { noterEchange, ouvrirMenuContact } from '@/features/actions/actions'
 import { initiales } from '@/features/contacts/affichage'
+import { ControleProspects } from './ControleProspects'
 import { fileAppels, useSuivables, type Suivable } from '@/features/aujourdhui/useSuivables'
 
 /** Les trois groupes de l'accueil, dans l'ordre où on les traite. */
@@ -88,7 +89,9 @@ function Ligne({ s, maintenant, reporter }: { s: LigneAccueil; maintenant: Date;
   const objectif = s.piste ? objectifPiste(s.piste, activite) : null
   const categorie = s.piste
     ? `${objectif === 'achat' ? 'À acheter' : 'Mandat'} · ${s.piste.categorie === 'annonce' ? 'Annonce' : 'Maison vide'}`
-    : 'Portefeuille'
+    : s.dossiersEnCours
+      ? `Client · rappel personnel (${s.dossiersEnCours} dossier${s.dossiersEnCours > 1 ? 's' : ''} en cours)`
+      : 'Portefeuille'
   const derniere = s.piste?.verifications?.at(-1)?.resultat
   const action = s.verification ? (derniere === 'remise' || derniere === 'agence' ? 'Réexaminer le dossier (annonce)' : 'Vérifier l’annonce') : s.piste?.prochaineAction ? LIBELLE_ACTION[s.piste.prochaineAction] : 'Relancer'
   const echeance = relance === null ? 'date à fixer' : ecart! < 0 ? `retard ${-ecart!} j · ${dateBe(relance)}` : ecart === 0 ? "aujourd'hui" : dateBe(relance)
@@ -183,12 +186,12 @@ export default function AccueilPage() {
   const aller = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   const prenom = profil?.nom?.split(' ')[0]
 
-  const reporter = async (iso: string | null) => {
+  const reporter = async (iso: string | null, heure = false) => {
     const s = aReporter
     if (!s || !iso) return
     if (s.verification && s.piste) await pistes.modifier(s.piste.id, { veilleProchaine: iso })
-    else if (s.piste) await interactions.reporter(s.piste.id, new Date(iso))
-    else if (s.contact) await contacts.modifier(s.contact.id, { prochaineRelanceAt: iso })
+    else if (s.piste) await interactions.reporter(s.piste.id, new Date(iso), undefined, new Date(), heure)
+    else if (s.contact) await contacts.modifier(s.contact.id, { prochaineRelanceAt: iso, relanceHeure: heure })
     setAReporter(null)
   }
 
@@ -215,6 +218,8 @@ export default function AccueilPage() {
         <Compteur n={achats} libelle="Maisons à acheter" icone={Wallet} ton="text-nuit dark:text-white" lien="/a-acheter" />
         <Compteur n={mandats} libelle="Mandats potentiels" icone={KeyRound} ton="text-nuit dark:text-white" lien="/mandats" />
       </div>
+
+      <ControleProspects />
 
       {appels > 3 && (
         <Link to="/session" className="presse flex items-center gap-3 rounded-2xl bg-surface px-4 py-3 text-sm font-bold shadow-carte ring-1 ring-bord/60 dark:shadow-none">
@@ -251,7 +256,7 @@ export default function AccueilPage() {
       </Link>
 
       <Feuille titre={aReporter ? `Reporter · ${aReporter.titre}` : 'Reporter'} ouverte={!!aReporter} fermer={() => setAReporter(null)}>
-        {aReporter && <RelanceChoix obligatoire valeur={aReporter.prochaineRelanceAt} onChange={(iso) => void reporter(iso)} />}
+        {aReporter && <RelanceChoix obligatoire immediat heureFixe={!aReporter.verification && !!(aReporter.piste ? aReporter.piste.relanceHeure : aReporter.contact?.relanceHeure)} valeur={aReporter.prochaineRelanceAt} onChange={(iso, h) => void reporter(iso, h)} />}
       </Feuille>
     </div>
   )

@@ -101,6 +101,8 @@ export class PisteRepository extends RepositoryBase<Piste> {
    * « Appeler » dans 3 jours à 9 h.
    */
   async modifier(id: string, patch: Partial<DonneesPiste>): Promise<Piste> {
+    // Nouvelle date sans heure précise indiquée : plus de notification à heure fixe.
+    if ('prochaineRelanceAt' in patch && !('relanceHeure' in patch)) patch = { ...patch, relanceHeure: false }
     if ('prochaineRelanceAt' in patch && !patch.prochaineRelanceAt) {
       const actuelle = await this.db.pistes.get(id)
       const suivante = { ...actuelle, ...patch } as Piste

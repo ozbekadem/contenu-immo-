@@ -41,7 +41,7 @@ import { contacts, contactVide } from '@/data/repositories/contacts'
 import { interactions } from '@/data/repositories/interactions'
 import { photos as depotPhotos } from '@/data/repositories/photos'
 import { pistes } from '@/data/repositories/pistes'
-import { type Contact, type MotifCloture, type Piste } from '@/data/types'
+import { type Contact, type Piste } from '@/data/types'
 import { dateBe } from '@/domain/dates'
 import type { Objectif } from '@/domain/achat'
 import { etapesPour, INDICES_INOCCUPATION, libelleEtape, prixLisible, scoreInoccupation } from '@/domain/prospection'
@@ -55,6 +55,7 @@ import { Apporteur, Calculette, ChoixObjectif, Offres } from './Achat'
 import { adresseCourte, couleurPiste, liensItineraire } from './affichage'
 import { BoutonEpingle } from './PisteLigne'
 import { SuiviAnnonce } from './SuiviAnnonce'
+import { LIBELLE_CLOTURE, MOTIFS } from './cloture'
 
 function Entonnoir({ piste, objectif }: { piste: Piste; objectif: Objectif }) {
   if (piste.statut === 'perdu') return <p className="rounded-2xl bg-surface-2 p-3 text-center text-sm font-bold text-doux">Piste abandonnée</p>
@@ -190,15 +191,6 @@ function HistoriquePiste({ piste }: { piste: Piste }) {
     </Card>
   )
 }
-
-const LIBELLE_CLOTURE: Record<MotifCloture, string> = {
-  achete: 'Maison achetée',
-  mandat_signe: 'Mandat signé',
-  vendu_tiers: 'Vendu à un tiers',
-  abandonne: 'Abandonné',
-  ne_plus_contacter: 'Ne plus contacter',
-}
-const MOTIFS = (objectif: Objectif): MotifCloture[] => [objectif === 'achat' ? 'achete' : 'mandat_signe', 'vendu_tiers', 'abandonne', 'ne_plus_contacter']
 
 export default function PistePage() {
   const { id = '' } = useParams()
@@ -441,10 +433,12 @@ export default function PistePage() {
       <Feuille titre="Reporter la relance" ouverte={planifier} fermer={() => setPlanifier(false)}>
         <RelanceChoix
           obligatoire
+          immediat
+          heureFixe={!!piste.relanceHeure}
           valeur={piste.prochaineRelanceAt}
-          onChange={async (iso) => {
+          onChange={async (iso, heure) => {
             if (!iso) return
-            await interactions.reporter(piste.id, new Date(iso))
+            await interactions.reporter(piste.id, new Date(iso), undefined, new Date(), heure)
             setPlanifier(false)
           }}
         />

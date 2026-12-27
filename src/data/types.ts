@@ -124,6 +124,8 @@ export interface Contact extends Enregistrement {
   nePasContacter: boolean
   dernierContactAt: string | null
   prochaineRelanceAt: string | null
+  /** Étape 7 : la relance a une heure précise (notification individuelle à cette heure). */
+  relanceHeure?: boolean
   dernierResultatPositif: boolean
   /** Appels consécutifs sans réponse (remis à zéro dès que la personne est jointe). */
   tentatives?: number
@@ -242,6 +244,8 @@ export interface Piste extends Enregistrement {
   derniereVerification?: string | null
   /** Vérifications rapides, datées (historique). */
   verifications?: Verification[]
+  /** Étape 7 : la relance a une heure précise (notification individuelle à cette heure). */
+  relanceHeure?: boolean
   /** La relance a été choisie à la main (appel, rendez-vous…) : une vérification ne l'écrase jamais sans demander. */
   relanceManuelle?: boolean
   /** Mandat de vente ou achat par l'agence (absent : selon la catégorie et l'activité). */

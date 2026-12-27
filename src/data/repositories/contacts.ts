@@ -54,7 +54,19 @@ export class ContactRepository extends RepositoryBase<Contact> {
    * archivée dans l'historique (jamais effacée).
    */
   override async modifier(id: string, patch: Partial<DonneesContact>): Promise<Contact> {
-    return this.db.transaction('rw', [this.db.contacts, this.db.journal, this.db.outbox], async () => {
+    if ('prochaineRelanceAt' in patch && !('relanceHeure' in patch)) patch = { ...patch, relanceHeure: false }
+    return this.db.transaction('rw', [this.db.contacts, this.db.pistes, this.db.journal, this.db.outbox], async () => {
+      // Étape 7 : un contact commercial sans dossier (ni dossier conclu) garde toujours une prochaine action.
+      if ('prochaineRelanceAt' in patch && !patch.prochaineRelanceAt) {
+        const actuel = await this.db.contacts.get(id)
+        const suivant = { ...actuel, ...patch } as Contact
+        const sesDossiers = await this.db.pistes.where('contactId').equals(id).toArray()
+        if (actuel && !suivant.nePasContacter && !suivant.archivedAt && sesDossiers.length === 0) {
+          const d = new Date(Date.now() + 3 * 86_400_000)
+          d.setHours(9, 0, 0, 0)
+          patch = { ...patch, prochaineRelanceAt: d.toISOString() }
+        }
+      }
       if ('adresse' in patch) {
         const actuel = await this.db.contacts.get(id)
         const ancienne = actuel?.adresse

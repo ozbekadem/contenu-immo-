@@ -34,7 +34,12 @@ describe('Google Agenda (dans les deux sens)', () => {
     await a.contacts.modifier(c.id, { prochaineRelanceAt: '2026-10-05T07:00:00.000Z' })
     await a.sync.synchroniser()
     expect(google.evenements.get(idGoogle('rc', c.id))!.start!.dateTime).toBe('2026-10-05T07:00:00.000Z')
+    // Étape 7 : un contact sans dossier ne perd jamais sa prochaine action (remise dans 3 jours).
     await a.contacts.modifier(c.id, { prochaineRelanceAt: null })
+    expect(await a.sync.synchroniser()).toMatchObject({ supprimes: 0 })
+    expect(google.actifs()).toHaveLength(1)
+    // Contact « ne plus contacter » : plus de relance, l'événement disparaît.
+    await a.contacts.modifier(c.id, { nePasContacter: true, prochaineRelanceAt: null })
     expect(await a.sync.synchroniser()).toMatchObject({ supprimes: 1 })
     expect(google.actifs()).toHaveLength(0)
   })
@@ -50,7 +55,8 @@ describe('Google Agenda (dans les deux sens)', () => {
 
     google.modifierDansGoogle(id, { status: 'cancelled' })
     await a.sync.synchroniser()
-    expect((await a.contacts.get(c.id))!.prochaineRelanceAt).toBeNull() // → « Sans prochaine action »
+    // Étape 7 : annulée dans Google, la relance n'est pas perdue : remise dans 3 jours (prospect jamais oublié).
+    expect((await a.contacts.get(c.id))!.prochaineRelanceAt).not.toBeNull()
     expect(await a.db.journal.filter((j) => j.champ === 'prochaineRelanceAt').count()).toBeGreaterThan(0) // tracé
   })
 

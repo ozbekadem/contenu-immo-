@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import type { Contact, Piste } from '@/data/types'
+import { debutJour } from '@/domain/dates'
 import { classer, type Priorite, type ProspectAClasser } from '@/domain/priorite'
 import { nomAffiche } from '@/features/contacts/affichage'
 import { useContactsColores } from '@/features/contacts/useContacts'
@@ -14,6 +15,8 @@ export interface Suivable extends ProspectAClasser {
   piste: Piste | null
   bienId: string | null
   categorie: 'portefeuille' | 'annonce' | 'maison_vide'
+  /** Ligne d'un contact qui a aussi des dossiers en cours (rappel personnel avant ses dossiers). */
+  dossiersEnCours?: number
 }
 
 /**
@@ -28,6 +31,25 @@ export function useSuivables(): { liste: Suivable[] | undefined; maintenant: Dat
     if (!contacts.liste || !pistes.liste) return { liste: undefined, maintenant }
     const actives = pistes.liste.filter(({ piste }) => !piste.archivedAt && piste.statut !== 'perdu' && piste.statut !== 'gagne')
     const suivisParPiste = new Set(actives.map(({ piste }) => piste.contactId).filter(Boolean))
+    const avecDossierClos = new Set(pistes.liste.filter(({ piste }) => !actives.some((a) => a.piste.id === piste.id)).map(({ piste }) => piste.contactId).filter(Boolean))
+    const premiereRelanceDossier = new Map<string, number>()
+    for (const { piste } of actives) {
+      if (!piste.contactId || !piste.prochaineRelanceAt) continue
+      const t = new Date(piste.prochaineRelanceAt).getTime()
+      premiereRelanceDossier.set(piste.contactId, Math.min(t, premiereRelanceDossier.get(piste.contactId) ?? Infinity))
+    }
+    /**
+     * Un contact a sa propre ligne :
+     * - sans dossier en cours, sauf s'il n'a que des dossiers conclus et plus de relance (suivi terminé) ;
+     * - avec des dossiers en cours, quand sa relance à lui tombe avant celle de tous ses dossiers
+     *   (client à rappeler aujourd'hui, dossier prévu plus tard).
+     */
+    const ligneContact = (c: Contact) => {
+      if (!suivisParPiste.has(c.id)) return !(avecDossierClos.has(c.id) && !c.prochaineRelanceAt)
+      if (!c.prochaineRelanceAt) return false
+      const dossier = premiereRelanceDossier.get(c.id)
+      return dossier === undefined || debutJour(new Date(c.prochaineRelanceAt)).getTime() < debutJour(new Date(dossier)).getTime()
+    }
     const liste: Suivable[] = [
       ...actives.map(({ piste, contact, couleur, titre }) => ({
         cle: `p-${piste.id}`,
@@ -50,7 +72,7 @@ export function useSuivables(): { liste: Suivable[] | undefined; maintenant: Dat
         datesCles: [...piste.datesCles, ...(contact?.datesCles ?? [])],
       })),
       ...contacts.liste
-        .filter(({ contact }) => !contact.archivedAt && !suivisParPiste.has(contact.id))
+        .filter(({ contact }) => !contact.archivedAt && ligneContact(contact))
         .map(({ contact, couleur }) => ({
           cle: `c-${contact.id}`,
           lien: `/contacts/${contact.id}`,
@@ -59,6 +81,7 @@ export function useSuivables(): { liste: Suivable[] | undefined; maintenant: Dat
           piste: null,
           bienId: null,
           categorie: 'portefeuille' as const,
+          dossiersEnCours: actives.filter(({ piste }) => piste.contactId === contact.id).length,
           couleur,
           prochaineRelanceAt: contact.prochaineRelanceAt,
           dernierContactAt: contact.dernierContactAt,

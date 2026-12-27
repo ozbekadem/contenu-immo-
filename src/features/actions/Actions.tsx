@@ -3,6 +3,7 @@ import { objectifPiste, useActivite } from '@/app/activite'
 import { CalendarClock, ChevronDown, FileText, ListTodo, Mail, MessageCircle, MessageSquare, NotebookPen, Phone, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { RelanceChoix } from '@/components/RelanceChoix'
+import { LIBELLE_CLOTURE, MOTIFS } from '@/features/prospection/cloture'
 import { classesBouton } from '@/components/ui/Bouton'
 import { Saisie, Zone } from '@/components/ui/Champ'
 import { Feuille } from '@/components/ui/Feuille'
@@ -140,7 +141,9 @@ function SaisieResultat({
   const [commentaire, setCommentaire] = useState('')
   const [relance, setRelance] = useState<string | null>(suivi.prochaineRelanceAt)
   const [relanceManuelle, setRelanceManuelle] = useState(false)
+  const [relanceHeure, setRelanceHeure] = useState(false)
   const [occupe, setOccupe] = useState(false)
+  const [voirCloture, setVoirCloture] = useState(false)
   // « RDV obtenu » / « Visite » : on l'inscrit tout de suite à l'agenda (et dans Google Agenda).
   const defautRdv = creneauParDefaut()
   const [rdvAgenda, setRdvAgenda] = useState(true)
@@ -169,6 +172,7 @@ function SaisieResultat({
       resultat,
       commentaire,
       relance: relance ? new Date(relance) : null,
+      relanceHeure,
       numero,
       ...(piste ? { action } : {}),
     })
@@ -274,11 +278,41 @@ function SaisieResultat({
           <RelanceChoix
             obligatoire={!!piste}
             valeur={relance}
-            onChange={(iso) => {
+            onChange={(iso, h) => {
               setRelance(iso)
+              setRelanceHeure(h)
               setRelanceManuelle(true)
             }}
           />
+        </div>
+      )}
+      {/* Étape 7 : après chaque intervention, programmer la suite OU clôturer volontairement le dossier. */}
+      {piste && !piste.cloture && (
+        <div>
+          <button type="button" onClick={() => setVoirCloture((v) => !v)} aria-expanded={voirCloture} className="text-[13px] font-semibold text-doux underline">
+            Ou clôturer ce dossier
+          </button>
+          {voirCloture && (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {MOTIFS(objectifPiste(piste, activite)).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={occupe}
+                  onClick={async () => {
+                    setOccupe(true)
+                    if (resultat) await interactions.enregistrerResultat({ contactId: contact?.id ?? null, pisteId: piste.id, type: canal, resultat, commentaire, numero })
+                    await pistes.cloturer(piste.id, m)
+                    setOccupe(false)
+                    fermer()
+                  }}
+                  className={`presse h-11 rounded-2xl px-3 text-sm font-bold ${m === 'ne_plus_contacter' ? 'bg-suivi-rouge/10 text-suivi-rouge' : 'bg-surface-2'}`}
+                >
+                  {LIBELLE_CLOTURE[m]}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       <div className="sticky bottom-0 flex gap-2 bg-surface pt-1">

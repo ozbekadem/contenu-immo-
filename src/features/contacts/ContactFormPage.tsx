@@ -55,6 +55,12 @@ function nettoyer(d: DonneesContact): DonneesContact {
   }
 }
 
+function relanceDans3Jours(): string {
+  const d = new Date(Date.now() + 3 * 86_400_000)
+  d.setHours(9, 0, 0, 0)
+  return d.toISOString()
+}
+
 export default function ContactFormPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -62,7 +68,8 @@ export default function ContactFormPage() {
   // Estimation reçue par Google Agenda : formulaire pré-rempli, rendez-vous rattaché à l'enregistrement.
   const estimation = (useLocation().state as { estimation?: PreRemplissageContact } | null)?.estimation
   const existant = useLiveQuery(() => (id ? contacts.get(id) : undefined), [id], null)
-  const [d, setD] = useState<DonneesContact | null>(id ? null : { ...contactVide(), telephones: [{ numero: '' }], ...estimation?.contact })
+  // Étape 7 : un nouveau contact a toujours une prochaine action (dans 3 jours à 9 h, modifiable).
+  const [d, setD] = useState<DonneesContact | null>(id ? null : { ...contactVide(), telephones: [{ numero: '' }], prochaineRelanceAt: relanceDans3Jours(), ...estimation?.contact })
   const initial = useRef<string | null>(id ? null : JSON.stringify(d))
   const enregistre = useRef(false)
   const [enregistrement, setEnregistrement] = useState(false)
@@ -318,7 +325,7 @@ export default function ContactFormPage() {
         <div className="flex flex-col gap-4">
           <div>
             <div className="mb-1.5 text-[13px] font-semibold text-doux">Prochaine relance</div>
-            <RelanceChoix valeur={d.prochaineRelanceAt} onChange={(iso) => maj({ prochaineRelanceAt: iso })} />
+            <RelanceChoix obligatoire={!id && !d.nePasContacter} valeur={d.prochaineRelanceAt} heureFixe={!!d.relanceHeure} onChange={(iso, heure) => maj({ prochaineRelanceAt: iso, relanceHeure: heure })} />
           </div>
           <Champ libelle="Dernier contact">
             <div className="flex gap-2">

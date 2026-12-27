@@ -471,9 +471,11 @@ export default function ContactPage() {
 
       <Feuille titre="Planifier une relance" ouverte={planifier} fermer={() => setPlanifier(false)}>
         <RelanceChoix
+          immediat
           valeur={contact.prochaineRelanceAt}
-          onChange={async (iso) => {
-            await contacts.modifier(contact.id, { prochaineRelanceAt: iso })
+          heureFixe={!!contact.relanceHeure}
+          onChange={async (iso, heure) => {
+            await contacts.modifier(contact.id, { prochaineRelanceAt: iso, relanceHeure: heure })
             setPlanifier(false)
           }}
         />

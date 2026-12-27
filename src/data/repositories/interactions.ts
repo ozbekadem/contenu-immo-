@@ -20,6 +20,8 @@ export interface SaisieResultat {
   quand?: Date
   /** V2 : type de la prochaine action choisie (sinon celle suggérée par le résultat). */
   action?: TypeAction | null
+  /** Étape 7 : la relance a une heure précise (notification individuelle). */
+  relanceHeure?: boolean
 }
 
 const CLOTURANTS: Partial<Record<CodeResultat, MotifCloture>> = {
@@ -115,12 +117,13 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
             prochaineAction: suivi.prochaineRelanceAt ? (s.action ?? ACTION_SUGGEREE[s.resultat] ?? piste.prochaineAction ?? null) : null,
             // Relance choisie par l'utilisateur : protégée (une vérification d'annonce ne l'écrase pas en silence).
             relanceManuelle: !!s.relance,
+            relanceHeure: !!s.relance && !!s.relanceHeure,
           })
         else if (s.relance !== undefined || s.action !== undefined || (actif && !piste.prochaineRelanceAt))
           await this.pistes.modifier(piste.id, {
             prochaineRelanceAt: suivi.prochaineRelanceAt,
             ...(s.action !== undefined ? { prochaineAction: s.action } : {}),
-            ...(s.relance ? { relanceManuelle: true } : {}),
+            ...(s.relance ? { relanceManuelle: true, relanceHeure: !!s.relanceHeure } : {}),
           })
       }
 
@@ -151,7 +154,7 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
               ...(RESULTATS[s.resultat].joint ? { temperature: suivi.temperature } : {}),
             }
           : suivi
-        await this.contacts.modifier(contact.id, patch as never)
+        await this.contacts.modifier(contact.id, (piste ? patch : { ...patch, relanceHeure: !!s.relance && !!s.relanceHeure }) as never)
       }
 
       // V2 : mandat signé, maison achetée ou « ne plus rappeler » clôturent le dossier (archives, restaurable).
@@ -178,11 +181,11 @@ export class InteractionRepository extends RepositoryBase<Interaction> {
   }
 
   /** V2 : reporte la relance d'un dossier et le garde dans l'historique (« Relance reportée au JJ/MM/AAAA »). */
-  async reporter(pisteId: string, date: Date, action?: TypeAction | null, quand: Date = new Date()): Promise<Interaction> {
+  async reporter(pisteId: string, date: Date, action?: TypeAction | null, quand: Date = new Date(), relanceHeure = false): Promise<Interaction> {
     const piste = await this.pistes.get(pisteId)
     if (!piste) throw new Error('Dossier introuvable')
     const j = `${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`
-    return this.enregistrerResultat({ contactId: null, pisteId, type: 'note', resultat: 'note', commentaire: `Relance reportée au ${j}`, relance: date, quand, action })
+    return this.enregistrerResultat({ contactId: null, pisteId, type: 'note', resultat: 'note', commentaire: `Relance reportée au ${j}`, relance: date, quand, action, relanceHeure })
   }
 }
 
