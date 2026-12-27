@@ -9,7 +9,7 @@ import { confirmer } from '@/components/ui/Confirmation'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { db } from '@/data/db'
 import { annulerImport, importerContacts, importsPasses } from '@/data/repositories/importation'
-import { CLE_DERNIERE_SAUVEGARDE, compterSauvegarde, creerSauvegarde, lireSauvegarde, restaurer } from '@/data/sauvegarde'
+import { CLE_DERNIERE_SAUVEGARDE, compterSauvegarde, creerSauvegarde, creerSauvegardeZip, lireSauvegarde, restaurer, restaurerZip } from '@/data/sauvegarde'
 import { empreinte } from '@/domain/doublons'
 import { CHAMPS_IMPORT, devinerColonnes, lireCsv, preparerImport, type CodeChamp } from '@/domain/importation'
 import { nomAffiche } from '@/features/contacts/affichage'
@@ -42,6 +42,26 @@ function Sauvegarde() {
   const [message, setMessage] = useState<{ ok: boolean; texte: string } | null>(null)
   const ancienne = !derniere || Date.now() - new Date(derniere).getTime() > 7 * 86_400_000
 
+  const [occupe, setOccupe] = useState(false)
+  const sauvegarderZip = async () => {
+    setOccupe(true)
+    setMessage(null)
+    try {
+      const { zip, bilan, sauvegarde } = await creerSauvegardeZip(db)
+      telecharger(new Blob([zip as BlobPart], { type: 'application/zip' }), `prospectimmo-sauvegarde-complete-${aujourdhui()}.zip`)
+      const fiches = compterSauvegarde(sauvegarde).filter((t) => t.nombre && t.table !== 'photos' && t.table !== 'piecesJointes').map((t) => nombreDe(t.table, t.nombre)).join(', ')
+      setMessage({
+        ok: bilan.manquants === 0,
+        texte:
+          `Sauvegarde complète téléchargée : ${fiches || 'aucune fiche'}, ${bilan.photos} photo${bilan.photos > 1 ? 's' : ''}, ${bilan.documents} document${bilan.documents > 1 ? 's' : ''}.` +
+          (bilan.manquants ? ` ${bilan.manquants} média(s) introuvable(s) : reconnecte-toi au réseau puis recommence.` : ''),
+      })
+    } catch (e) {
+      setMessage({ ok: false, texte: `Sauvegarde impossible : ${(e as Error).message}` })
+    } finally {
+      setOccupe(false)
+    }
+  }
   const sauvegarder = async () => {
     const s = await creerSauvegarde(db)
     telecharger(new Blob([JSON.stringify(s)], { type: 'application/json' }), `prospectimmo-sauvegarde-${aujourdhui()}.json`)
@@ -51,6 +71,18 @@ function Sauvegarde() {
     if (!f) return
     setMessage(null)
     try {
+      if (/\.zip$/i.test(f.name) || f.type.includes('zip')) {
+        const zip = new Uint8Array(await f.arrayBuffer())
+        const ok = await confirmer({
+          titre: 'Restaurer cette sauvegarde complète ?',
+          message: 'Fiches, photos et documents. Seuls les éléments absents ou plus anciens ici sont remis : rien de plus récent n’est écrasé.',
+          confirmer: 'Restaurer',
+        })
+        if (!ok) return
+        const b = await restaurerZip(db, zip)
+        setMessage({ ok: true, texte: `${b.restaurees} fiche${b.restaurees > 1 ? 's' : ''} restaurée${b.restaurees > 1 ? 's' : ''} (${b.ignorees} déjà à jour), ${b.photos} photo${b.photos > 1 ? 's' : ''}, ${b.documents} document${b.documents > 1 ? 's' : ''}.` })
+        return
+      }
       const s = lireSauvegarde(await f.text())
       const total = compterSauvegarde(s).reduce((n, t) => n + t.nombre, 0)
       const ok = await confirmer({
@@ -76,18 +108,20 @@ function Sauvegarde() {
         Dernière sauvegarde : {depuis(derniere)}.{ancienne && ' Pensez-y une fois par semaine (le vendredi, par exemple).'}
       </p>
       <p className="text-xs text-doux">
-        Un fichier avec tout : contacts, historique, pistes, biens, rendez-vous, modèles, campagnes. Les photos et documents restent sur le serveur et les appareils (le fichier contient
-        leur description). Rangez-le dans votre Google Drive.
+        Un seul fichier .zip avec tout : contacts, dossiers, relances, historique, rendez-vous, <strong>photos et documents</strong>. Rangez-le dans votre Google Drive ou iCloud.
       </p>
       <div className="flex flex-col gap-2 sm:flex-row">
-        <button type="button" onClick={sauvegarder} className={`${classesBouton('primaire')} w-full sm:flex-1`}>
-          <Download className="size-5" aria-hidden /> Télécharger une sauvegarde
+        <button type="button" disabled={occupe} onClick={() => void sauvegarderZip()} className={`${classesBouton('primaire')} w-full sm:flex-1`}>
+          <Download className="size-5" aria-hidden /> {occupe ? 'Préparation…' : 'Sauvegarde complète (.zip)'}
         </button>
         <button type="button" onClick={() => fichier.current?.click()} className={`${classesBouton('secondaire')} w-full sm:flex-1`}>
           <ArchiveRestore className="size-5" aria-hidden /> Restaurer
         </button>
       </div>
-      <input ref={fichier} type="file" accept=".json,application/json" className="hidden" aria-label="Fichier de sauvegarde" onChange={(e) => void choisir(e.target.files?.[0]).then(() => (e.target.value = ''))} />
+      <button type="button" onClick={() => void sauvegarder()} className="self-start text-xs font-semibold text-doux underline">
+        Fichier léger sans photos (.json)
+      </button>
+      <input ref={fichier} type="file" accept=".zip,application/zip,.json,application/json" className="hidden" aria-label="Fichier de sauvegarde" onChange={(e) => void choisir(e.target.files?.[0]).then(() => (e.target.value = ''))} />
       {message && <p className={`rounded-2xl p-3 text-sm font-semibold ${message.ok ? 'bg-suivi-vert/12 text-suivi-vert' : 'bg-suivi-rouge/10 text-suivi-rouge'}`}>{message.texte}</p>}
     </Card>
   )

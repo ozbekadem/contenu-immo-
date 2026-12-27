@@ -6,7 +6,7 @@ import { Card, SectionTitle } from '@/components/ui/Card'
 import { Puce, Saisie } from '@/components/ui/Champ'
 import { PREFERENCES_DEFAUT, type PreferencesNotifications } from '@/domain/rappels'
 import { serveurConfigure } from '@/data/sync/supabase'
-import { activerNotifications, CLE_VAPID, desactiverNotifications, enregistrerPreferences, lirePreferences, support, useEtatNotifications } from '@/services/notifications'
+import { activerNotifications, CLE_VAPID, desactiverNotifications, enregistrerPreferences, lirePreferences, notificationSimulee, programmerTestServeur, support, testerNotificationServeur, useEtatNotifications } from '@/services/notifications'
 
 function Interrupteur({ actif, libelle, changer }: { actif: boolean; libelle: string; changer: (v: boolean) => void }) {
   return (
@@ -68,6 +68,52 @@ function GenerateurCles() {
   )
 }
 
+/** Deux tests bien distincts : la vraie notification du serveur, et la notification simulée par l'app. */
+function Tests({ push }: { push: boolean }) {
+  const [resultat, setResultat] = useState<{ ok: boolean; message: string } | null>(null)
+  const [occupe, setOccupe] = useState(false)
+  return (
+    <div className="mt-3 rounded-2xl bg-surface-2 p-3">
+      <p className="text-sm font-bold">Tester</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          disabled={occupe}
+          onClick={async () => {
+            setOccupe(true)
+            setResultat(await testerNotificationServeur())
+            setOccupe(false)
+          }}
+          className={`${classesBouton('primaire')} h-11 text-sm`}
+        >
+          {occupe ? 'Envoi…' : 'Recevoir un test du serveur (réel)'}
+        </button>
+        <button
+          type="button"
+          disabled={occupe}
+          onClick={async () => {
+            setOccupe(true)
+            setResultat(await programmerTestServeur(120))
+            setOccupe(false)
+          }}
+          className={`${classesBouton('secondaire')} h-11 text-sm`}
+        >
+          Test réel dans 2 minutes (app fermée)
+        </button>
+        <button type="button" onClick={() => void notificationSimulee()} className={`${classesBouton('fantome')} h-11 text-sm sm:col-span-2`}>
+          Notification simulée (locale)
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-doux">
+        <strong>Réel</strong> = envoyé par le serveur via Apple ou Google : c’est la seule preuve qu’elles arrivent app fermée et téléphone verrouillé.{' '}
+        <strong>Simulée</strong> = affichée par l’app elle-même, utile seulement pour voir l’aspect.
+        {!push && ' Cet appareil n’est pas encore abonné au serveur.'}
+      </p>
+      {resultat && <p className={`mt-2 text-xs font-semibold ${resultat.ok ? 'text-suivi-vert' : 'text-suivi-rouge'}`}>{resultat.message}</p>}
+    </div>
+  )
+}
+
 /** Paramètres → Notifications : activer, choisir quoi recevoir. */
 export function Notifications() {
   const n = useEtatNotifications()
@@ -110,7 +156,7 @@ export function Notifications() {
                     : serveurConfigure && CLE_VAPID
                       ? 'Activées. Connectez-vous pour les recevoir aussi application fermée.'
                       : 'Activées pendant que l’application est ouverte. Application fermée : après la mise en place du serveur.'
-                  : 'Relances à l’heure prévue, rendez-vous à venir, résumé du matin.'}
+                  : 'Récapitulatif à 8 h 30, relances à heure précise, rappel du soir, rendez-vous.'}
               </p>
               {n.active && n.permission === 'granted' ? (
                 <button type="button" onClick={() => void desactiverNotifications()} className={`${classesBouton('fantome')} h-10 shrink-0 px-3 text-xs`}>
@@ -136,28 +182,47 @@ export function Notifications() {
         )}
 
         <div className="mt-3 divide-y divide-bord/60 border-t border-bord/60 pt-2">
-          <Interrupteur libelle="Relances à l’heure prévue" actif={prefs.relances} changer={(v) => changer({ relances: v })} />
-          <div className="py-2">
-            <p className="text-sm font-semibold">Rappel avant un rendez-vous</p>
-            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Rappel avant un rendez-vous">
-              {[0, 15, 30, 60, 120].map((m) => (
-                <Puce key={m} actif={prefs.rdvMinutes === m} onClick={() => changer({ rdvMinutes: m })}>
-                  {m === 0 ? 'À l’heure' : m < 60 ? `${m} min` : `${m / 60} h`}
-                </Puce>
-              ))}
-            </div>
+          {/* Étape 7 : trois systèmes complémentaires et réglables, plus les rendez-vous */}
+          <div className="py-1.5">
+            <Interrupteur libelle="1. Récapitulatif quotidien" actif={prefs.resumeMatin} changer={(v) => changer({ resumeMatin: v })} />
+            <p className="text-xs text-doux">Une seule notification : en retard, aujourd’hui, annonces à vérifier, rendez-vous.</p>
+            {prefs.resumeMatin && (
+              <div className="flex items-center gap-2 pb-1 pt-1">
+                <span className="text-xs text-doux">à</span>
+                <Saisie type="time" step={300} aria-label="Heure du récapitulatif" value={prefs.heureMatin} onChange={(e) => changer({ heureMatin: e.target.value || '08:30' })} className="h-10 w-32" />
+              </div>
+            )}
           </div>
           <div className="py-1.5">
-            <Interrupteur libelle="Résumé du matin" actif={prefs.resumeMatin} changer={(v) => changer({ resumeMatin: v })} />
-            {prefs.resumeMatin && (
-              <div className="flex items-center gap-2 pb-1">
+            <Interrupteur libelle="2. Relance à une heure précise" actif={prefs.relances} changer={(v) => changer({ relances: v })} />
+            <p className="text-xs text-doux">Seulement pour les relances auxquelles tu as donné une heure (« Heure précise » au moment de programmer).</p>
+          </div>
+          <div className="py-1.5">
+            <Interrupteur libelle="3. Rappel de fin de journée (facultatif)" actif={!!prefs.rappelSoir} changer={(v) => changer({ rappelSoir: v })} />
+            <p className="text-xs text-doux">Seulement s’il reste des prospects à traiter.</p>
+            {prefs.rappelSoir && (
+              <div className="flex items-center gap-2 pb-1 pt-1">
                 <span className="text-xs text-doux">à</span>
-                <Saisie type="time" step={900} aria-label="Heure du résumé du matin" value={prefs.heureMatin} onChange={(e) => changer({ heureMatin: e.target.value || '08:30' })} className="h-10 w-32" />
+                <Saisie type="time" step={300} aria-label="Heure du rappel du soir" value={prefs.heureSoir ?? '17:30'} onChange={(e) => changer({ heureSoir: e.target.value || '17:30' })} className="h-10 w-32" />
+              </div>
+            )}
+          </div>
+          <div className="py-2">
+            <Interrupteur libelle="Rappel avant un rendez-vous" actif={prefs.rdv !== false} changer={(v) => changer({ rdv: v })} />
+            {prefs.rdv !== false && (
+              <div className="mt-1 flex flex-wrap gap-2" role="group" aria-label="Rappel avant un rendez-vous">
+                {[0, 15, 30, 60, 120].map((m) => (
+                  <Puce key={m} actif={prefs.rdvMinutes === m} onClick={() => changer({ rdvMinutes: m })}>
+                    {m === 0 ? 'À l’heure' : m < 60 ? `${m} min` : `${m / 60} h`}
+                  </Puce>
+                ))}
               </div>
             )}
           </div>
           <Interrupteur libelle="Aussi le week-end" actif={prefs.weekEnd} changer={(v) => changer({ weekEnd: v })} />
+          <p className="py-2 text-xs text-doux">Une notification vue ou ignorée ne traite jamais un prospect : il reste à l’accueil jusqu’à ce que tu notes un résultat, reportes ou clôtures.</p>
         </div>
+        {n.active && n.permission === 'granted' && <Tests push={n.push} />}
         {!CLE_VAPID && <GenerateurCles />}
       </Card>
     </div>

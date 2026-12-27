@@ -15,6 +15,35 @@ alter table public.preferences_notifications add column if not exists rdv boolea
 alter table public.preferences_notifications add column if not exists rappel_soir boolean not null default false;
 alter table public.preferences_notifications add column if not exists heure_soir time not null default '17:30';
 
+-- Bouton « Recevoir une notification de test dans 2 minutes » : l'app programme un test,
+-- la planification (toutes les minutes) l'envoie par le serveur, application fermée.
+create table if not exists public.tests_notification (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  envoyer_at timestamptz not null,
+  cree_at timestamptz not null default now()
+);
+alter table public.tests_notification enable row level security;
+drop policy if exists "tests_notification: les miens" on public.tests_notification;
+create policy "tests_notification: les miens" on public.tests_notification for select using (user_id = auth.uid());
+
+create or replace function public.programmer_test_notification(p_delai_secondes int default 120)
+returns timestamptz language plpgsql security definer set search_path = public as $f$
+declare quand timestamptz := now() + make_interval(secs => greatest(0, least(p_delai_secondes, 600)));
+begin
+  if auth.uid() is null or not exists (select 1 from profils where id = auth.uid() and actif) then
+    raise exception 'Compte actif requis';
+  end if;
+  -- au plus 5 tests par heure, pour éviter les abus
+  if (select count(*) from tests_notification where user_id = auth.uid() and cree_at > now() - interval '1 hour') >= 5 then
+    raise exception 'Trop de tests : réessaie dans une heure';
+  end if;
+  insert into tests_notification(user_id, envoyer_at) values (auth.uid(), quand);
+  return quand;
+end $f$;
+revoke all on function public.programmer_test_notification(int) from public;
+grant execute on function public.programmer_test_notification(int) to authenticated;
+
 create or replace function public.rappels_a_envoyer(p_maintenant timestamptz default now(), p_fenetre interval default interval '10 minutes')
 returns table (user_id uuid, cle text, titre text, corps text, url text)
 language sql stable security definer set search_path = public as $$
@@ -112,6 +141,12 @@ language sql stable security definer set search_path = public as $$
     where f.entite = 'evenements' and coalesce((f.d->>'journee')::boolean, false) = false
   ),
   dus as (
+    -- Tests programmés depuis le bouton (dus depuis moins d'une heure)
+    select t.user_id, 'test:' || t.id as cle, '✅ Test reçu du serveur' as titre,
+           'Programmé à ' || to_char(t.cree_at at time zone 'Europe/Brussels', 'HH24"h"MI') || ', envoyé par le serveur. Les notifications fonctionnent application fermée.' as corps, '/parametres' as url
+    from tests_notification t
+    where t.envoyer_at <= p_maintenant and t.envoyer_at > p_maintenant - interval '1 hour'
+    union all
     select r.pour as user_id, r.cle, r.titre, r.corps, r.url
     from relances_heure r join prefs p on p.user_id = r.pour
     where p.relances and r.quand <= p_maintenant and r.quand > p_maintenant - p_fenetre

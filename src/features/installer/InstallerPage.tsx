@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { classesBouton } from '@/components/ui/Bouton'
 import { Card, SectionTitle } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
+import { EtatAppareil } from '@/features/parametres/EtatAppareil'
 import { installer, useInstallation } from '@/services/installation'
 import { estInstallee, estIos } from '@/services/notifications'
 
@@ -47,7 +48,7 @@ const ETAPES: Record<Appareil, { titre: string; etapes: ReactNode[] }> = {
         <Icone>
           <PlusSquare className="size-4" aria-hidden />
         </Icone>
-        , puis <strong>Ajouter</strong>.
+        . Sur iOS 26, laissez <strong>« Ouvrir comme app web »</strong> activé, puis touchez <strong>Ajouter</strong>.
       </>,
       <>Ouvrez Prospect’Immo depuis sa nouvelle icône, puis activez les notifications (ci-dessous).</>,
     ],
@@ -115,7 +116,15 @@ export default function InstallerPage() {
             </span>
           </SectionTitle>
           <Etapes etapes={ETAPES[ici].etapes} />
-          {ici === 'iphone' && <p className="mt-3 text-xs text-doux">iOS 16.4 ou plus récent est nécessaire pour les notifications.</p>}
+          {ici === 'iphone' && (
+            <div className="mt-3 rounded-2xl bg-surface-2 p-3 text-xs text-doux">
+              <p>iOS 16.4 ou plus récent est nécessaire pour les notifications, et l’app doit être ouverte depuis son icône (pas depuis Safari).</p>
+              <p className="mt-1">
+                Si vous avez refusé les notifications par erreur : Réglages de l’iPhone → Notifications → Prospect’Immo. Si l’app n’y figure pas, supprimez l’icône et
+                ajoutez-la de nouveau (les données synchronisées sont conservées).
+              </p>
+            </div>
+          )}
         </Card>
 
         <Card>
@@ -131,12 +140,17 @@ export default function InstallerPage() {
               </>,
               <>Acceptez quand le téléphone demande l’autorisation.</>,
               <>Une notification d’essai « Les notifications sont activées » s’affiche.</>,
+              <>
+                Touchez <strong>« Test réel dans 2 minutes »</strong>, fermez l’app et verrouillez le téléphone : la notification du serveur doit arriver.
+              </>,
             ]}
           />
           <Link to="/parametres#notifications" className={`${classesBouton('secondaire')} mt-4 w-full`}>
             Aller aux notifications
           </Link>
         </Card>
+
+        <EtatAppareil />
 
         {autres.map((a) => (
           <details key={a} className="rounded-3xl bg-surface p-4 shadow-carte dark:shadow-none dark:ring-1 dark:ring-bord">

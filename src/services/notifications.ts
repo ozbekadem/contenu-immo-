@@ -71,7 +71,17 @@ export async function enregistrerPreferences(p: PreferencesNotifications): Promi
   if (await sessionServeur()) {
     await (await supabase())
       .from('preferences_notifications')
-      .upsert({ relances: p.relances, rdv_minutes: p.rdvMinutes, resume_matin: p.resumeMatin, heure_matin: p.heureMatin, week_end: p.weekEnd, maj_at: new Date().toISOString() })
+      .upsert({
+        relances: p.relances,
+        rdv: p.rdv !== false,
+        rdv_minutes: p.rdvMinutes,
+        resume_matin: p.resumeMatin,
+        heure_matin: p.heureMatin,
+        rappel_soir: !!p.rappelSoir,
+        heure_soir: p.heureSoir ?? '17:30',
+        week_end: p.weekEnd,
+        maj_at: new Date().toISOString(),
+      })
   }
 }
 
@@ -116,6 +126,53 @@ export async function activerNotifications(): Promise<void> {
   publier({ active: true, push })
   const reg = await navigator.serviceWorker.getRegistration()
   await reg?.showNotification('Prospect’Immo', { body: 'Les notifications sont activées ✔', icon: '/pwa-192.png', tag: 'essai' })
+}
+
+/**
+ * Étape 7 : demande au SERVEUR d'envoyer une vraie notification à mes appareils abonnés.
+ * Elle passe par le service de notifications du téléphone (Apple, Google…) : c'est la preuve
+ * que les notifications arrivent application fermée.
+ */
+export async function testerNotificationServeur(): Promise<{ ok: boolean; message: string }> {
+  if (!serveurConfigure) return { ok: false, message: 'Version de test sans serveur : seule la notification simulée est possible ici.' }
+  if (!CLE_VAPID) return { ok: false, message: 'Notifications du serveur pas encore mises en place (clés manquantes).' }
+  if (!etat.push) return { ok: false, message: 'Cet appareil n’est pas abonné : touche d’abord « Activer ».' }
+  try {
+    const sb = await supabase()
+    const { data, error } = await sb.functions.invoke('rappels-push', { body: { test: true } })
+    if (error) return { ok: false, message: `Le serveur n’a pas pu envoyer : ${error.message}` }
+    const n = (data as { envoyees?: number }).envoyees ?? 0
+    return n > 0
+      ? { ok: true, message: `Envoyée par le serveur à ${n} appareil${n > 1 ? 's' : ''}. Elle doit s’afficher dans quelques secondes, même application fermée.` }
+      : { ok: false, message: 'Le serveur n’a trouvé aucun appareil abonné.' }
+  } catch (e) {
+    return { ok: false, message: `Serveur injoignable : ${(e as Error).message}` }
+  }
+}
+
+/** Programme un test que le SERVEUR enverra dans ~2 minutes : le temps de fermer l'app et de verrouiller le téléphone. */
+export async function programmerTestServeur(delaiSecondes = 120): Promise<{ ok: boolean; message: string }> {
+  if (!serveurConfigure) return { ok: false, message: 'Version de test sans serveur : seule la notification simulée est possible ici.' }
+  if (!CLE_VAPID) return { ok: false, message: 'Notifications du serveur pas encore mises en place (clés manquantes).' }
+  if (!etat.push) return { ok: false, message: 'Cet appareil n’est pas abonné : touche d’abord « Activer ».' }
+  try {
+    const { data, error } = await (await supabase()).rpc('programmer_test_notification', { p_delai_secondes: delaiSecondes })
+    if (error) return { ok: false, message: `Le serveur a refusé : ${error.message}` }
+    const h = new Date(data as string).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' })
+    return { ok: true, message: `Test programmé pour ${h} (au plus tard une minute après). Ferme l’app et verrouille le téléphone maintenant.` }
+  } catch (e) {
+    return { ok: false, message: `Serveur injoignable : ${(e as Error).message}` }
+  }
+}
+
+/** Notification SIMULÉE, affichée par l'application elle-même (ne prouve pas la réception application fermée). */
+export async function notificationSimulee(): Promise<void> {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return
+  const reg = await navigator.serviceWorker.getRegistration()
+  const titre = 'Notification SIMULÉE (affichée par l’app)'
+  const corps = 'Test local : ne prouve pas la réception application fermée.'
+  if (reg) await reg.showNotification(titre, { body: corps, icon: '/pwa-192.png', tag: 'simulee' })
+  else new Notification(titre, { body: corps })
 }
 
 export async function desactiverNotifications(): Promise<void> {

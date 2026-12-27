@@ -69,3 +69,19 @@ end $$;
 do $$ begin
   assert (select count(*) from rappels_a_envoyer('2027-01-16 07:31:00+00')) = 0, 'samedi : rien';
 end $$;
+
+-- ── Bouton « test dans 2 minutes » ──────────────────────────────────────────
+do $t$
+declare u uuid := (select id from profils where actif order by id limit 1); n int;
+begin
+  insert into tests_notification(user_id, envoyer_at, cree_at) values (u, now() + interval '2 minutes', now());
+  select count(*) into n from rappels_a_envoyer(now()) r where r.cle like 'test:%';
+  if n <> 0 then raise exception 'test envoyé trop tôt (%)', n; end if;
+  select count(*) into n from rappels_a_envoyer(now() + interval '2 minutes 30 seconds') r where r.cle like 'test:%' and r.user_id = u;
+  if n <> 1 then raise exception 'test non envoyé après 2 min (%)', n; end if;
+  insert into notifications_envoyees(user_id, cle) select r.user_id, r.cle from rappels_a_envoyer(now() + interval '3 minutes') r where r.cle like 'test:%';
+  select count(*) into n from rappels_a_envoyer(now() + interval '4 minutes') r where r.cle like 'test:%';
+  if n <> 0 then raise exception 'test envoyé deux fois (%)', n; end if;
+  delete from tests_notification;
+  raise notice 'OK : test dans 2 minutes envoyé une seule fois, au bon moment';
+end $t$;

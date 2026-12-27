@@ -9,6 +9,7 @@ import { CATEGORIES } from '@/domain/categories'
 import { CarteGoogle } from '@/features/agenda/composants'
 import { Activite } from './Activite'
 import { Agence } from './Agence'
+import { EtatAppareil } from './EtatAppareil'
 import { Notifications } from './Notifications'
 import { Verrouillage } from './Verrouillage'
 import { CompteSync } from './CompteSync'
@@ -36,6 +37,7 @@ export default function ParametresPage() {
         <Agence />
         <Activite />
         <CarteGoogle />
+        <EtatAppareil />
         <Notifications />
         <Verrouillage />
 
