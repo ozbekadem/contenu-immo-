@@ -10,7 +10,7 @@ import { Feuille } from '@/components/ui/Feuille'
 import { contacts } from '@/data/repositories/contacts'
 import { interactions } from '@/data/repositories/interactions'
 import { pistes } from '@/data/repositories/pistes'
-import { dateBe, debutJour, ecartJours } from '@/domain/dates'
+import { dateBe, debutJour, ecartJours, heureBe } from '@/domain/dates'
 import { LIBELLE_ACTION } from '@/domain/resultats'
 import { noterEchange, ouvrirMenuContact } from '@/features/actions/actions'
 import { initiales } from '@/features/contacts/affichage'
@@ -94,7 +94,8 @@ function Ligne({ s, maintenant, reporter }: { s: LigneAccueil; maintenant: Date;
       : 'Portefeuille'
   const derniere = s.piste?.verifications?.at(-1)?.resultat
   const action = s.verification ? (derniere === 'remise' || derniere === 'agence' ? 'Réexaminer le dossier (annonce)' : 'Vérifier l’annonce') : s.piste?.prochaineAction ? LIBELLE_ACTION[s.piste.prochaineAction] : 'Relancer'
-  const echeance = relance === null ? 'date à fixer' : ecart! < 0 ? `retard ${-ecart!} j · ${dateBe(relance)}` : ecart === 0 ? "aujourd'hui" : dateBe(relance)
+  const precise = !s.verification && relance && (s.piste ? s.piste.relanceHeure : s.contact?.relanceHeure) ? ` à ${heureBe(relance)}` : ''
+  const echeance = (relance === null ? 'date à fixer' : ecart! < 0 ? `retard ${-ecart!} j · ${dateBe(relance)}` : ecart === 0 ? "aujourd'hui" : dateBe(relance)) + precise
   const IconeCat = s.piste ? (s.piste.categorie === 'annonce' ? Signpost : DoorOpen) : null
 
   return (

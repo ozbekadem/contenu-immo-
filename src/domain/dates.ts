@@ -37,6 +37,12 @@ export function versDateLocale(iso: string | null | undefined): string {
 }
 
 /** « AAAA-MM-JJ » → ISO à l'heure indiquée (9 h par défaut, heure de début des appels). */
+/** « 14h30 » (heure précise d'une relance). */
+export function heureBe(iso: string | Date): string {
+  const d = new Date(iso)
+  return `${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 export function depuisDateLocale(jour: string, heure = 9, minutes = 0): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(jour)
   if (!m) return null

@@ -42,7 +42,7 @@ import { interactions } from '@/data/repositories/interactions'
 import { photos as depotPhotos } from '@/data/repositories/photos'
 import { pistes } from '@/data/repositories/pistes'
 import { type Contact, type Piste } from '@/data/types'
-import { dateBe } from '@/domain/dates'
+import { dateBe, heureBe } from '@/domain/dates'
 import type { Objectif } from '@/domain/achat'
 import { etapesPour, INDICES_INOCCUPATION, libelleEtape, prixLisible, scoreInoccupation } from '@/domain/prospection'
 import { libelleDernierContact } from '@/domain/relance'
@@ -284,7 +284,7 @@ export default function PistePage() {
             <div className="mt-0.5 text-lg font-extrabold">
               {piste.cloture
                 ? 'Dossier clôturé'
-                : `${piste.prochaineAction ? `${LIBELLE_ACTION[piste.prochaineAction]} · ` : ''}${texteRelance(couleur, piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null, maintenant)}`}
+                : `${piste.prochaineAction ? `${LIBELLE_ACTION[piste.prochaineAction]} · ` : ''}${texteRelance(couleur, piste.prochaineRelanceAt ? new Date(piste.prochaineRelanceAt) : null, maintenant)}${piste.relanceHeure && piste.prochaineRelanceAt ? ` à ${heureBe(piste.prochaineRelanceAt)}` : ''}`}
             </div>
             <div className="text-xs text-white/70">
               Dernier échange : {piste.dernierContactAt ? dateBe(piste.dernierContactAt) : 'aucun'}
