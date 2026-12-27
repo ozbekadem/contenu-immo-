@@ -6,6 +6,7 @@ import { dateBe } from '@/domain/dates'
 import { serveurConfigure } from '@/data/sync/supabase'
 import { useEtatSync } from '@/data/sync/service'
 import { useInstallation } from '@/services/installation'
+import { PUSH_TEST } from '@/services/serveurTest'
 import { CLE_VAPID, estInstallee, estIos, useEtatNotifications } from '@/services/notifications'
 
 type Niveau = 'ok' | 'attention' | 'neutre'
@@ -65,12 +66,14 @@ export function EtatAppareil() {
           detail={n.permission === 'denied' ? 'Autorise-les dans les réglages du téléphone (Prospect’Immo → Notifications).' : autorise && n.active ? 'Cet appareil peut afficher les notifications.' : 'Active-les dans la carte Notifications ci-dessous.'}
         />
         <Ligne
-          niveau={n.push ? 'ok' : serveurConfigure && CLE_VAPID ? 'attention' : 'neutre'}
+          niveau={n.push ? 'ok' : (serveurConfigure || PUSH_TEST) && CLE_VAPID ? 'attention' : 'neutre'}
           titre={n.push ? 'Reçues application fermée' : 'Application fermée : pas encore'}
           detail={
             n.push
-              ? 'Appareil abonné au serveur. Vérifie avec « Test réel dans 2 minutes ».'
-              : serveurConfigure && CLE_VAPID
+              ? `Appareil abonné au serveur${PUSH_TEST ? ' de test' : ''}. Vérifie avec « Test réel dans 2 minutes ».`
+              : PUSH_TEST && CLE_VAPID
+                ? 'Touche « Activer » dans la carte Notifications pour abonner cet appareil au serveur de test.'
+                : serveurConfigure && CLE_VAPID
                 ? 'Connecte-toi puis touche « Activer » pour abonner cet appareil.'
                 : 'Serveur de notifications pas encore en place : seules les notifications simulées fonctionnent (app ouverte).'
           }

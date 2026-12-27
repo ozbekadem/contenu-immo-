@@ -7,6 +7,7 @@ import { MenuContactGlobal, RetourAction } from '@/features/actions/Actions'
 import { useSuivables } from '@/features/aujourdhui/useSuivables'
 import { mettreAJourPastille } from '@/services/notifications'
 import { MODULES, ONGLETS } from './navigation'
+import { PUSH_TEST } from '@/services/serveurTest'
 import logo from '@/assets/logo.svg'
 
 function Logo({ sombre = false, reduit = false }: { sombre?: boolean; reduit?: boolean }) {
@@ -188,6 +189,9 @@ export function Layout() {
           key={pathname}
           className={`mx-auto w-full max-w-5xl flex-1 animate-apparition px-4 lg:px-10 lg:pb-10 lg:pt-8 ${pleinEcran ? 'pb-8 pt-[max(1rem,env(safe-area-inset-top))]' : 'pb-32 pt-2'}`}
         >
+          {PUSH_TEST && (
+            <div className="mb-2 rounded-xl bg-[#b42318] px-3 py-1.5 text-center text-xs font-extrabold text-white">VERSION DE TEST · données fictives · pas ta production</div>
+          )}
           <Suspense fallback={<div className="py-20 text-center text-doux">Chargement…</div>}>
             <Outlet />
           </Suspense>

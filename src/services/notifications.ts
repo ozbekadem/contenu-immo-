@@ -4,6 +4,7 @@ import { utilisateurCourant } from '@/data/appareil'
 import { db } from '@/data/db'
 import { serveurConfigure, supabase } from '@/data/sync/supabase'
 import { PREFERENCES_DEFAUT, rappelsDus, type PreferencesNotifications } from '@/domain/rappels'
+import { abonnerServeurTest, PUSH_TEST, suivrePlanning, testServeurTest } from './serveurTest'
 
 /** Clé publique des notifications (VAPID), générée dans Paramètres. Publique : ce n'est pas un secret. */
 export const CLE_VAPID = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined) ?? ''
@@ -95,6 +96,12 @@ function versOctets(base64url: string): Uint8Array<ArrayBuffer> {
 
 /** Abonne cet appareil aux notifications du serveur (si le serveur et la clé sont configurés). */
 async function abonnerPush(): Promise<boolean> {
+  if (PUSH_TEST && CLE_VAPID && 'PushManager' in window) {
+    const reg = await navigator.serviceWorker.ready
+    const abonnement = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: versOctets(CLE_VAPID) }))
+    await abonnerServeurTest(abonnement, nomAppareil())
+    return true
+  }
   if (!CLE_VAPID || !('PushManager' in window) || !(await sessionServeur())) return false
   const reg = await navigator.serviceWorker.ready
   const abonnement = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: versOctets(CLE_VAPID) }))
@@ -124,6 +131,7 @@ export async function activerNotifications(): Promise<void> {
     publier({ message: `Notifications du serveur indisponibles : ${(e as Error).message}` })
   }
   publier({ active: true, push })
+  if (PUSH_TEST && push) suivrePlanning()
   const reg = await navigator.serviceWorker.getRegistration()
   await reg?.showNotification('Prospect’Immo', { body: 'Les notifications sont activées ✔', icon: '/pwa-192.png', tag: 'essai' })
 }
@@ -134,6 +142,7 @@ export async function activerNotifications(): Promise<void> {
  * que les notifications arrivent application fermée.
  */
 export async function testerNotificationServeur(): Promise<{ ok: boolean; message: string }> {
+  if (PUSH_TEST) return etat.push ? testServeurTest(0) : { ok: false, message: 'Cet appareil n’est pas abonné : touche d’abord « Activer ».' }
   if (!serveurConfigure) return { ok: false, message: 'Version de test sans serveur : seule la notification simulée est possible ici.' }
   if (!CLE_VAPID) return { ok: false, message: 'Notifications du serveur pas encore mises en place (clés manquantes).' }
   if (!etat.push) return { ok: false, message: 'Cet appareil n’est pas abonné : touche d’abord « Activer ».' }
@@ -152,6 +161,7 @@ export async function testerNotificationServeur(): Promise<{ ok: boolean; messag
 
 /** Programme un test que le SERVEUR enverra dans ~2 minutes : le temps de fermer l'app et de verrouiller le téléphone. */
 export async function programmerTestServeur(delaiSecondes = 120): Promise<{ ok: boolean; message: string }> {
+  if (PUSH_TEST) return etat.push ? testServeurTest(delaiSecondes) : { ok: false, message: 'Cet appareil n’est pas abonné : touche d’abord « Activer ».' }
   if (!serveurConfigure) return { ok: false, message: 'Version de test sans serveur : seule la notification simulée est possible ici.' }
   if (!CLE_VAPID) return { ok: false, message: 'Notifications du serveur pas encore mises en place (clés manquantes).' }
   if (!etat.push) return { ok: false, message: 'Cet appareil n’est pas abonné : touche d’abord « Activer ».' }
@@ -240,6 +250,7 @@ export function demarrerNotifications(): void {
       }
     }
     publier({ active, permission, push })
+    if (PUSH_TEST && push) suivrePlanning()
     void verifierRappels()
   })()
   setInterval(() => void verifierRappels(), 60_000)

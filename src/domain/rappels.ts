@@ -183,3 +183,32 @@ export function rappelsDus(
   }
   return liste
 }
+
+export interface RappelPlanifie extends Rappel {
+  /** Moment d'envoi prévu (ISO). */
+  quand: string
+}
+
+/**
+ * Serveur de test (étape 7) : calcule à l'avance les notifications des prochaines heures, minute par
+ * minute, avec exactement les mêmes règles que rappelsDus(). Le serveur n'a plus qu'à les envoyer à
+ * l'heure, même application fermée. Le planning est recalculé à chaque modification : un dossier
+ * clôturé ou reporté disparaît donc du planning.
+ */
+export function planifierRappels(
+  d: { contacts: Contact[]; pistes: Piste[]; biens: Bien[]; evenements: Evenement[] },
+  prefs: PreferencesNotifications,
+  options: { depuis: Date; heures: number; utilisateur: string | null },
+): RappelPlanifie[] {
+  const debut = Math.floor(options.depuis.getTime() / 60_000) * 60_000
+  const vus = new Set<string>()
+  const liste: RappelPlanifie[] = []
+  for (let t = debut + 60_000; t <= debut + options.heures * 3_600_000; t += 60_000) {
+    for (const r of rappelsDus(d, prefs, { maintenant: new Date(t), fenetreMs: 60_000, utilisateur: options.utilisateur })) {
+      if (vus.has(r.cle)) continue
+      vus.add(r.cle)
+      liste.push({ ...r, quand: new Date(t).toISOString() })
+    }
+  }
+  return liste
+}

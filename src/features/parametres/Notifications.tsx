@@ -6,6 +6,7 @@ import { Card, SectionTitle } from '@/components/ui/Card'
 import { Puce, Saisie } from '@/components/ui/Champ'
 import { PREFERENCES_DEFAUT, type PreferencesNotifications } from '@/domain/rappels'
 import { serveurConfigure } from '@/data/sync/supabase'
+import { PUSH_TEST } from '@/services/serveurTest'
 import { activerNotifications, CLE_VAPID, desactiverNotifications, enregistrerPreferences, lirePreferences, notificationSimulee, programmerTestServeur, support, testerNotificationServeur, useEtatNotifications } from '@/services/notifications'
 
 function Interrupteur({ actif, libelle, changer }: { actif: boolean; libelle: string; changer: (v: boolean) => void }) {
@@ -153,7 +154,7 @@ export function Notifications() {
                 {n.active && n.permission === 'granted'
                   ? n.push
                     ? 'Activées sur cet appareil, même application fermée.'
-                    : serveurConfigure && CLE_VAPID
+                    : (serveurConfigure || PUSH_TEST) && CLE_VAPID
                       ? 'Activées. Connectez-vous pour les recevoir aussi application fermée.'
                       : 'Activées pendant que l’application est ouverte. Application fermée : après la mise en place du serveur.'
                   : 'Récapitulatif à 8 h 30, relances à heure précise, rappel du soir, rendez-vous.'}

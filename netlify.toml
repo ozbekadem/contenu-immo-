@@ -17,3 +17,8 @@
   for = "/sw.js"
   [headers.values]
     Cache-Control = "no-cache"
+
+# Serveur de TEST des notifications (site « prospectimmo-test » uniquement).
+# Les fonctions ne font rien tant que la variable PUSH_TEST ≠ "1" (jamais définie en production).
+[functions]
+  directory = "serveur-test/functions"
