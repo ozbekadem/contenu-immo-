@@ -66,15 +66,17 @@ Le même guide, illustré, se trouve dans l'application : **Plus** → **Install
 
 ## Partie 4 — Ajouter la secrétaire et les stagiaires
 
-1. Supabase → **Authentication** → **Users** → **Add user** → **Create new user** :
+1. Autoriser d'abord leur adresse : Supabase → **Table Editor** → `emails_autorises` → **Insert** →
+   **Insert row** : leur email **en minuscules** → **Save**. Sans cela, la création du compte est refusée.
+2. Supabase → **Authentication** → **Users** → **Add user** → **Create new user** :
    leur email + un mot de passe provisoire, cochez **Auto Confirm User**.
-2. Communiquez-leur l'adresse de l'application et ce mot de passe provisoire (de vive voix).
-3. Choisir leur rôle : dans l'application, **Plus** → **Équipe** (administrateur seulement) :
+3. Communiquez-leur l'adresse de l'application et ce mot de passe provisoire (de vive voix).
+4. Choisir leur rôle : dans l'application, **Plus** → **Équipe** (administrateur seulement) :
    administrateur, collaborateur ou stagiaire.
 
 > ℹ️ **Emails automatiques (invitation, mot de passe oublié)** : le service d'envoi gratuit
 > intégré à Supabase n'envoie qu'aux membres de l'équipe Supabase et en petite quantité.
-> C'est pourquoi on crée les comptes avec un mot de passe (étape 1). Pour activer les emails
+> C'est pourquoi on crée les comptes avec un mot de passe (étape 2). Pour activer les emails
 > vers tout le monde, il faudra brancher un service d'envoi gratuit (Brevo, 300 emails/jour) :
 > je vous guiderai quand ce sera utile.
 
