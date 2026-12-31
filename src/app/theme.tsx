@@ -50,7 +50,7 @@ interface Ctx {
 const Contexte = createContext<Ctx>({ theme: 'auto', setTheme: () => {}, palette: 'corail', setPalette: () => {} })
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ChoixTheme>(() => lire(CLE_THEME, ['auto', 'clair', 'sombre'], 'auto'))
+  const [theme, setThemeState] = useState<ChoixTheme>(() => lire(CLE_THEME, ['auto', 'clair', 'sombre'], 'clair'))
   const [palette, setPaletteState] = useState<Palette>(() => lire(CLE_PALETTE, ['indigo', 'lagon', 'corail'], 'corail'))
 
   useEffect(() => {

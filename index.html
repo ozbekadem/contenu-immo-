@@ -16,7 +16,7 @@
       // Applique le thème avant l'affichage pour éviter un flash blanc.
       try {
         var t = localStorage.getItem('linkimmo.theme')
-        var dark = t === 'sombre' || (t !== 'clair' && matchMedia('(prefers-color-scheme: dark)').matches)
+        var dark = t === 'sombre' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
         if (dark) document.documentElement.classList.add('dark')
         var p = localStorage.getItem('linkimmo.palette')
         document.documentElement.dataset.palette = p === 'lagon' || p === 'corail' ? p : 'indigo'
