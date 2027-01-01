@@ -17,8 +17,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(OUTDIR, { recursive: true });
 
 (async () => {
-  const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, locale: 'fr-BE', timezoneId: 'Europe/Brussels' });
+  // L'application (dans le cadre du téléphone) appelle la base locale 127.0.0.1 : contrôle « réseau local » de Chromium désactivé pour ce tournage local
+  const browser = await chromium.launch({ args: ['--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessRespectPreflightResults'] });
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, locale: 'fr-BE', timezoneId: 'Europe/Brussels', bypassCSP: true }); // le studio (cadre du téléphone) utilise un script intégré
+  // Tournage seulement : le site interdit d'être affiché dans un cadre (frame-ancestors 'none') ;
+  // dans ce navigateur de tournage, on retire cet en-tête pour montrer l'application dans le cadre du téléphone.
+  await ctx.route(/^http:\/\/localhost:809[01]\/(\?.*)?$/, async (route) => {
+    const r = await route.fetch();
+    const h = { ...r.headers() }; delete h['content-security-policy']; delete h['x-frame-options'];
+    route.fulfill({ response: r, headers: h });
+  });
   // Tout emplacement créé pendant le tournage est marqué « Démo – données fictives »
   await ctx.route('**/rest/v1/rpc/save_poster', (route) => {
     const body = JSON.parse(route.request().postData());
@@ -206,12 +214,14 @@ fs.mkdirSync(OUTDIR, { recursive: true });
   await sd('Après · 5', 'Puis la dernière', 'La pancarte <b>quitte la carte active</b>. L’emplacement, ses dates de pose et de retrait restent dans l’<b>historique</b>.');
   await tap('#aff-sheet-body [data-act="remove"]', 1100);
   await tap('#aff-sheet-body [data-act="do-remove"]', 2600);
+  await tap('#fit-btn', 1800);
   await point('#aff-totals', 1800);
   await tap('#aff-results-head', 1000);
   await tap('#aff-results-list [data-act="history"]', 1200);
   await tap(`#aff-results-list .aff-card.off[data-site="${site}"]`, 1800);
+  await sd('Après · 5', 'L’historique est conservé', 'Emplacement, poses et retraits, avec leurs dates. Il suffit de toucher « Reposer des affiches ici » pour le réactiver.');
   await f.locator('#aff-sheet-body .aff-history').evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'smooth' })); await wait(800);
-  await point('#aff-sheet-body .aff-history', 2800);
+  await point('#aff-sheet-body .aff-history li >> nth=1', 3200);
   await tap('#aff-sheet-close', 800);
   await tap('#aff-results-head', 1000);
   await sd('Après · 6', 'Chaque espace garde ses données', 'Retour aux biens : <b>Gilly est toujours sélectionné</b>. Une affiche n’est jamais comptée comme vente ou location.');
