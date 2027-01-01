@@ -974,8 +974,8 @@ body.space-affiches #results, body.space-affiches #sheet, body.space-affiches #c
 @media (max-width: 899px) { .aff-mini-map { height: 36vh; min-height: 240px; } .aff-how-btn { font-size: 13px; } }
 @media (max-width: 899px) {
   /* libellés complets des deux espaces, sur deux lignes si nécessaire */
-  .spaces button { font-size: 14px; gap: 6px; padding: 4px 6px; min-height: 44px; line-height: 1.15; }
-  .spaces button span { white-space: normal; text-align: left; }
+  .spaces { padding: 2px; border-radius: 10px; }
+  .spaces button { font-size: 14px; gap: 6px; padding: 0 6px; min-height: 34px; border-radius: 8px; }
   .spaces button svg { width: 18px; height: 18px; }
   .aff-bar .aff-hist-chip { display: none; } /* l'historique s'ouvre depuis la liste */
   .aff-bar { min-height: 34px; }
