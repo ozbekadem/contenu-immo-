@@ -31,6 +31,22 @@ export async function loadGazetteer() {
 
 export function communeInfo(ins) { return communes.find((c) => c.ins === ins); }
 
+// Espace de recherche : « biens » (références) ou « affiches » (emplacements d'affiches, sans « Mes biens »)
+let space = 'biens';
+export function setSearchSpace(s) { space = s; close(); }
+
+// Localité contenant un point (la plus petite emprise) : complète une position choisie sans adresse
+export function placeAt(lat, lng) {
+  let best = null, area = Infinity;
+  for (const l of localites) {
+    const [w, so, e, n] = l.b;
+    if (lng < w || lng > e || lat < so || lat > n || l.n < 5) continue;
+    const a = (e - w) * (n - so);
+    if (a < area) { area = a; best = l; }
+  }
+  return best ? { localite: best.l, postal_code: best.cp, commune: best.c, commune_ins: best.ins } : null;
+}
+
 function score(key, q) {
   if (key === q) return 0;
   if (key.startsWith(q)) return 1;
@@ -83,7 +99,7 @@ function render(qRaw, remote, loadingRemote) {
       add({ type: 'localite', l }, icons.localite, `${l.l} (${l.cp})`, `Localité de la commune de ${l.c}`, 'Localité', 'localite');
     }
   }
-  if (mine.length && !isClient()) { // mode client : jamais les adresses exactes de mes références
+  if (mine.length && !isClient() && space === 'biens') { // mode client : jamais les adresses exactes de mes références
     html += '<div class="sugg-group">Mes biens</div>';
     for (const a of mine) {
       const n = a.units.filter((u) => u.transactions.length).length;
@@ -91,10 +107,10 @@ function render(qRaw, remote, loadingRemote) {
     }
   }
   if (remote?.length || loadingRemote) {
-    html += '<div class="sugg-group">Rechercher autour d’une adresse</div>';
+    html += `<div class="sugg-group">${space === 'affiches' ? 'Aller à une adresse' : 'Rechercher autour d’une adresse'}</div>`;
     for (const r of remote || []) {
       add({ type: 'address', r }, r.level === 'adresse' ? icons.address : icons.street, r.label,
-        `${r.level === 'rue' ? 'Rue (sans numéro) · ' : ''}${r.sub || ''}`, 'Autour');
+        `${r.level === 'rue' ? 'Rue (sans numéro) · ' : ''}${r.sub || ''}`, space === 'affiches' ? 'Carte' : 'Autour');
     }
     if (loadingRemote) html += '<div class="sugg-empty">Recherche des adresses…</div>';
   } else if (remote && !remote.length && norm(qRaw).length >= 3 && !coms.length && !locs.length && !mine.length) {

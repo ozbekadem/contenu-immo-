@@ -62,7 +62,7 @@
         <div class="suggestions" id="suggestions" role="listbox" hidden></div>
       </div>
       <button class="btn btn-primary add-btn" id="add-btn" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Ajouter un bien</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-add-label>Ajouter un bien</span>
       </button>
       <button class="btn client-btn" id="client-btn" type="button" aria-pressed="false"></button>
       <button class="icon-btn settings-btn" id="settings-btn" type="button" aria-label="Réglages et sauvegarde">
@@ -71,6 +71,13 @@
     </header>
 
     <div class="toolbar">
+      <div class="spaces" id="spaces" role="tablist" aria-label="Espaces de travail">
+        <button type="button" role="tab" id="space-biens" data-space="biens" aria-selected="true" aria-controls="workspace">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 12 4l9 7M5 10v10h14V10"/></svg><span>Biens vendus et loués</span></button>
+        <button type="button" role="tab" id="space-affiches" data-space="affiches" aria-selected="false" aria-controls="workspace">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3.5" width="18" height="11" rx="2"/><path d="M8 14.5V21M16 14.5V21"/></svg><span>Affiches publicitaires</span></button>
+      </div>
+      <div class="aff-bar" id="aff-bar" hidden></div>
       <div class="toolbar-row">
         <div class="seg" role="radiogroup" aria-label="Type de transaction" id="kind-seg">
           <button type="button" role="radio" data-kind="all" aria-checked="true">Tous</button>
@@ -113,9 +120,28 @@
           </button>
         </div>
         <button class="btn btn-primary fab" id="fab-add" type="button" aria-label="Ajouter un bien">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Ajouter un bien</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-add-label>Ajouter un bien</span>
         </button>
       </div>
+
+      <!-- Espace « Affiches publicitaires » : liste et fiche propres (données séparées des biens) -->
+      <aside class="results aff-results" id="aff-results" data-state="peek" aria-label="Emplacements d’affichage" hidden>
+        <button class="results-head" id="aff-results-head" type="button" aria-controls="aff-results-list">
+          <span class="grabber" aria-hidden="true"></span>
+          <span class="results-count" id="aff-results-count" aria-live="polite">Chargement…</span>
+          <span class="results-sort" id="aff-results-sort"></span>
+          <span class="results-toggle" id="aff-results-toggle">Voir la liste</span>
+        </button>
+        <div class="results-list" id="aff-results-list" tabindex="-1"></div>
+      </aside>
+      <section class="sheet aff-sheet" id="aff-sheet" aria-labelledby="aff-sheet-title" hidden>
+        <div class="sheet-head">
+          <span class="grabber" aria-hidden="true"></span>
+          <h2 class="aff-sheet-title" id="aff-sheet-title">Emplacement d’affichage</h2>
+          <button class="icon-btn sheet-close" id="aff-sheet-close" type="button" aria-label="Fermer la fiche"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div class="sheet-body" id="aff-sheet-body"></div>
+      </section>
 
       <section class="sheet" id="sheet" aria-label="Fiche du bien" hidden>
         <div class="sheet-head">
@@ -137,6 +163,9 @@
 
   <!-- Formulaire d'encodage (plein écran sur smartphone) -->
   <section class="editor" id="editor" hidden aria-modal="true" role="dialog" aria-labelledby="editor-title"></section>
+
+  <!-- Affiches : formulaire rapide d'un emplacement -->
+  <section class="editor aff-editor" id="aff-editor" hidden aria-modal="true" role="dialog" aria-labelledby="aff-editor-title"></section>
 
   <!-- Réglages -->
   <section class="drawer" id="settings" hidden aria-modal="true" role="dialog" aria-labelledby="settings-title"></section>

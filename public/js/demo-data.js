@@ -54,3 +54,26 @@ export const DEMO = [
       transactions: [{ kind: 'vente', tx_date: '2025-06-02', price: null, asking_price: 239000, condition: 'bon', peb: 'D', notes: null, origin: 'marche', source: 'Démo : annonce en ligne' }] }],
   },
 ];
+
+// Espace « Affiches publicitaires » : emplacements ENTIÈREMENT FICTIFS (rues inventées).
+// poses / retraits : [il y a N jours, nombre d'affiches]. Total : 9 emplacements, dont 8 actifs avec 12 affiches en place.
+export const DEMO_POSTERS = [
+  { street: 'Rue Fictive des Affiches', number: '12', postal_code: '6060', localite: 'Gilly', commune: 'Charleroi', commune_ins: '52011',
+    lat: 50.4352, lng: 4.4872, note: 'Démo : sur la clôture, côté parking.', poses: [[21, 2]] },
+  { street: 'Chaussée de l’Essai', number: null, postal_code: '6060', localite: 'Gilly', commune: 'Charleroi', commune_ins: '52011',
+    lat: 50.4268, lng: 4.4715, note: 'Démo : terrain sans numéro, face au n° 30.', poses: [[9, 1]] },
+  { street: 'Rue du Panneau Imaginaire', number: '5', postal_code: '6040', localite: 'Jumet', commune: 'Charleroi', commune_ins: '52011',
+    lat: 50.4441, lng: 4.4340, note: null, poses: [[35, 1]] },
+  { street: 'Avenue de la Démo', number: '88', postal_code: '6001', localite: 'Marcinelle', commune: 'Charleroi', commune_ins: '52011',
+    lat: 50.3890, lng: 4.4420, note: 'Démo : façade et pignon.', poses: [[48, 3]], retraits: [[6, 1]] },
+  { street: 'Rue Imaginaire', number: '40', postal_code: '6200', localite: 'Châtelineau', commune: 'Châtelet', commune_ins: '52012',
+    lat: 50.4190, lng: 4.5120, note: null, poses: [[14, 1]] },
+  { street: 'Place du Test', number: '2', postal_code: '6220', localite: 'Fleurus', commune: 'Fleurus', commune_ins: '52021',
+    lat: 50.4832, lng: 4.5480, note: 'Démo : commerce d’angle.', poses: [[30, 1], [12, 1]] },
+  { street: 'Rue de l’Essai', number: '19', postal_code: '6180', localite: 'Courcelles', commune: 'Courcelles', commune_ins: '52015',
+    lat: 50.4620, lng: 4.3750, note: null, poses: [[4, 1]] },
+  { street: 'Rue Fictive du Moulin', number: '7', postal_code: '6110', localite: 'Montigny-le-Tilleul', commune: 'Montigny-le-Tilleul', commune_ins: '52048',
+    lat: 50.3790, lng: 4.3800, note: null, poses: [[27, 2]] },
+  { street: 'Rue du Passé Fictif', number: '3', postal_code: '6240', localite: 'Farciennes', commune: 'Farciennes', commune_ins: '52018',
+    lat: 50.4330, lng: 4.5450, note: 'Démo : bien vendu, affiche retirée.', poses: [[70, 1]], retraits: [[33, 1]] },
+];

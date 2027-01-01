@@ -120,7 +120,7 @@ export async function openSettings() {
       try {
         const r = await createBackup((m) => { st.textContent = m; });
         download(r.blob, r.filename);
-        st.textContent = `Sauvegarde prête : ${r.counts.transactions} transactions, ${r.counts.photos} photos (${r.filename}).`;
+        st.textContent = `Sauvegarde prête : ${r.counts.transactions} transactions, ${r.counts.photos + (r.counts.poster_photos || 0)} photos${r.counts.poster_sites ? `, ${r.counts.poster_sites} emplacements d’affiches` : ''} (${r.filename}).`;
         toast('Sauvegarde téléchargée', { type: 'ok' });
       } catch (err) { st.textContent = errMsg(err); toast(errMsg(err), { type: 'err' }); }
       b.disabled = false;

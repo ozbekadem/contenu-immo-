@@ -3,7 +3,8 @@ import './install.js'; // capte la proposition d'installation dès le chargement
 import { store, computeResults, groupByAddress, RADII } from './store.js';
 import { $, $$, toast, isDesktop } from './ui.js';
 import * as mapMod from './map.js';
-import { initSearch, loadGazetteer, setSearchText, close as closeSuggestions } from './search.js';
+import { initSearch, loadGazetteer, setSearchText, close as closeSuggestions, setSearchSpace } from './search.js';
+import * as posters from './posters.js';
 import { initMarketTools } from './market.js';
 import { renderList, renderContext, renderActiveFilters, renderFiltersPanel, initFilters, renderSkeletonList, markSelected, initProgressiveList, restoreListScroll, revealCard } from './results.js';
 import { initSheet, setResults, renderDetail, renderUnitChooser, hideSheet, invalidateDetail } from './sheet.js';
@@ -19,6 +20,9 @@ import { loadBackupStatus, backupAlertText } from './autobackup.js';
 let results = [];
 let groups = [];
 let viewBeforeSheet = null; // position de la carte avant ouverture d'une fiche
+// Deux espaces dans la même application : « Biens vendus et loués » et « Affiches publicitaires »
+const SPACE_KEY = 'mpm_space_v1';
+let space = 'biens';
 
 // ---------------- Connexion ----------------
 async function boot() {
@@ -83,7 +87,12 @@ async function startApp() {
   try { await reload({ pending, silent: true }); } catch (e) { if (!(e instanceof NetworkError)) throw e; store.addresses = []; store.stats = null; store.notLoaded = true; }
   initOffline();
 
-  initSearch({ onSelect: onSearchPick, onClear: clearSearch });
+  initSearch({
+    onSelect: (item) => (space === 'affiches' ? posters.onSearchPick(item) : onSearchPick(item)),
+    onClear: () => (space === 'affiches' ? posters.clearFilter() : clearSearch()),
+  });
+  posters.init({ workspace: syncWorkspace });
+  $$('#spaces [data-space]').forEach((b) => b.addEventListener('click', () => setSpace(b.dataset.space)));
   initFilters(() => toggleFilters(false));
   initSheet({
     close: closeSheet,
@@ -100,10 +109,11 @@ async function startApp() {
   // Contrôles
   $$('#kind-seg [data-kind]').forEach((b) => b.addEventListener('click', () => store.set({ kind: b.dataset.kind })));
   $('#more-filters-btn').addEventListener('click', () => toggleFilters());
-  $('#add-btn').addEventListener('click', () => { if (!isClient() && canEdit()) openEditor('new'); });
-  $('#fab-add').addEventListener('click', () => { if (!isClient() && canEdit()) openEditor('new'); });
+  const add = () => { if (space === 'affiches') return posters.openNew(); if (!isClient() && canEdit()) openEditor('new'); };
+  $('#add-btn').addEventListener('click', add);
+  $('#fab-add').addEventListener('click', add);
   $('#settings-btn').addEventListener('click', openSettings);
-  $('#fit-btn').addEventListener('click', () => mapMod.fitTo(store.state.search, groups));
+  $('#fit-btn').addEventListener('click', () => (space === 'affiches' ? posters.fitAll() : mapMod.fitTo(store.state.search, groups)));
   $('#locate-btn').addEventListener('click', locate);
   $('#results-head').addEventListener('click', () => {
     if (isDesktop()) return;
@@ -130,7 +140,8 @@ async function startApp() {
   await initClient({ changed: () => {
     closeLightbox();
     if (isClient()) closeReport();
-    if (isClient()) { $('#settings').hidden = true; closeSuggestions(); }
+    if (isClient()) { $('#settings').hidden = true; closeSuggestions(); if (space === 'affiches') setSpace('biens'); }
+    $('#space-affiches').hidden = isClient(); // les affiches ne se présentent pas à un client
     refresh({ keepScroll: true });
     if (store.state.selected?.addressId && !store.state.selected.unitId && !$('#sheet').hidden) renderUnitChooser(store.state.selected.addressId);
     rerenderCompare();
@@ -156,6 +167,8 @@ async function startApp() {
   const sel = store.state.selected;
   if (sel?.unitId) select(sel, { reveal: false, restoring: true });
   else if (sel?.addressId) onMarker(sel.addressId);
+  $('#space-affiches').hidden = isClient();
+  try { if (sessionStorage.getItem(SPACE_KEY) === 'affiches' && !isClient()) setSpace('affiches'); } catch { /* ignore */ }
   // Sauvegarde automatique en échec ou en retard : prévenir dès l'ouverture (rien si elle n'est pas activée)
   loadBackupStatus().then((st) => {
     const msg = backupAlertText(st);
@@ -227,6 +240,43 @@ function refresh({ keepScroll = false } = {}) {
     if (results.some((r) => r.unit.id === st.selected.unitId) || store.findUnit(st.selected.unitId)) renderDetail({ ...st.selected, keepScroll: true });
     else closeSheet();
   }
+}
+
+// ---------------- Espaces : biens / affiches ----------------
+function syncWorkspace() {
+  const open = space === 'affiches' ? !$('#aff-sheet').hidden : !$('#sheet').hidden;
+  $('#workspace').classList.toggle('with-sheet', open);
+}
+
+function setSpace(next) {
+  if (next === space || (next === 'affiches' && isClient())) { if (next === 'affiches' && space === 'affiches') posters.clearFilter(); return; }
+  space = next;
+  try { sessionStorage.setItem(SPACE_KEY, next); } catch { /* ignore */ }
+  closeSuggestions();
+  document.body.classList.toggle('space-affiches', next === 'affiches');
+  $$('#spaces [data-space]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.space === next)));
+  const label = next === 'affiches' ? 'Ajouter un emplacement' : 'Ajouter un bien';
+  $$('[data-add-label]').forEach((el) => { el.textContent = label; });
+  $('#fab-add').setAttribute('aria-label', label);
+  $('#search-input').placeholder = next === 'affiches' ? 'Commune ou localité de la tournée' : 'Commune, localité, adresse';
+  $('#fit-btn').title = next === 'affiches' ? 'Voir tous les emplacements' : 'Voir tous les résultats';
+  $('#fit-btn').setAttribute('aria-label', $('#fit-btn').title);
+  $('#map').setAttribute('aria-label', next === 'affiches' ? 'Carte des affiches publicitaires' : 'Carte des références');
+  setSearchSpace(next);
+  mapMod.setSpace(next);
+  if (next === 'affiches') {
+    if (!$('#filters-panel').hidden) toggleFilters(false);
+    posters.enter();
+  } else {
+    posters.leave();
+    setSearchText(searchText(store.state.search));
+    syncWorkspace();
+    // retour exact à la vue des biens (recherche, filtres, fiche ouverte)
+    const v = store.mapView();
+    if (v) mapMod.getMap().setView([v.lat, v.lng], v.zoom, { animate: false });
+    refresh({ keepScroll: true });
+  }
+  setTimeout(() => mapMod.invalidate(), 30);
 }
 
 // ---------------- Recherche ----------------

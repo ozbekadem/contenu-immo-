@@ -5,7 +5,7 @@
 import config from './config.js';
 import * as geo from './geo.js';
 import { validateAddress, validateUnit, validateTransaction, isId, PROPERTY_TYPES, CONDITIONS, PEB } from './validate.js';
-import { DEMO } from './demo-data.js';
+import { DEMO, DEMO_POSTERS } from './demo-data.js';
 
 export class NetworkError extends Error {}
 export class ApiError extends Error {
@@ -315,6 +315,95 @@ async function removePhotoFiles(ids) {
   ids.forEach((id) => photoCache.delete(id));
 }
 
+// ---------------------------------------------------------------- Affiches publicitaires (espace séparé)
+// Emplacements, poses et retraits. Tables distinctes des références : une affiche n'est jamais une vente ni une location.
+const SITE_COLS = ['street', 'number', 'postal_code', 'localite', 'commune', 'commune_ins', 'lat', 'lng', 'position_source', 'note'];
+
+async function listPosters() {
+  const [sites, events, photos] = await Promise.all([
+    selectAll('poster_sites', 'id,street,number,postal_code,localite,commune,commune_ins,lat,lng,position_source,note,is_demo,created_at,updated_at'),
+    selectAll('poster_events', 'id,site_id,kind,qty,event_date,created_at'),
+    selectAll('poster_photos', 'id,site_id,mime,created_at'),
+  ]);
+  const ev = new Map(), ph = new Map();
+  for (const e of events) { if (!ev.has(e.site_id)) ev.set(e.site_id, []); ev.get(e.site_id).push(e); }
+  for (const p of photos) { if (!ph.has(p.site_id)) ph.set(p.site_id, []); ph.get(p.site_id).push(p); }
+  const byDate = (a, b) => a.event_date.localeCompare(b.event_date) || a.created_at.localeCompare(b.created_at);
+  return sites.map((s) => {
+    const events_ = (ev.get(s.id) || []).sort(byDate);
+    const inPlace = events_.reduce((n, e) => n + (e.kind === 'pose' ? e.qty : -e.qty), 0);
+    const poses = events_.filter((e) => e.kind === 'pose');
+    const last = events_[events_.length - 1];
+    return {
+      ...s, events: events_, photos: (ph.get(s.id) || []).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+      in_place: inPlace, installed: poses.reduce((n, e) => n + e.qty, 0),
+      first_pose: poses[0]?.event_date || null, removed_on: inPlace === 0 && last?.kind === 'retrait' ? last.event_date : null,
+    };
+  });
+}
+
+function validatePoster(body) {
+  const errors = {};
+  const s = body.site || {};
+  if (!isId(s.id)) throw new ApiError('Identifiant invalide.', 400);
+  const site = { id: s.id, is_demo: Boolean(s.is_demo) };
+  if (s.lat != null || s.lng != null) {
+    const lat = Number(s.lat), lng = Number(s.lng);
+    if (!(lat >= 49.4 && lat <= 51.6 && lng >= 2.4 && lng <= 6.5)) errors['site.position'] = 'Placez le repère en Belgique sur la carte.';
+    for (const k of SITE_COLS) site[k] = s[k] == null ? null : (typeof s[k] === 'string' ? s[k].trim() : s[k]);
+    site.lat = +lat.toFixed(7); site.lng = +lng.toFixed(7);
+    if (site.postal_code && !/^\d{4}$/.test(site.postal_code)) errors['site.postal_code'] = 'Code postal à 4 chiffres.';
+    if (!['icar', 'gps', 'manuel'].includes(site.position_source)) site.position_source = 'manuel';
+    if (site.note && site.note.length > 500) errors['site.note'] = 'Note de 500 caractères au maximum.';
+    if (site.street && site.street.length > 150) site.street = site.street.slice(0, 150);
+  }
+  let event = null;
+  if (body.event) {
+    const e = body.event;
+    const qty = Number(e.qty);
+    if (!isId(e.id) || !['pose', 'retrait'].includes(e.kind)) throw new ApiError('Opération invalide.', 400);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 99) errors['event.qty'] = 'Indiquez un nombre d’affiches entre 1 et 99.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(e.event_date || '')) errors['event.date'] = 'Indiquez la date.';
+    event = { id: e.id, kind: e.kind, qty, event_date: e.event_date };
+  }
+  const photo = body.photo && isId(body.photo.id) ? { id: body.photo.id, mime: body.photo.mime, bytes: body.photo.bytes } : null;
+  if (Object.keys(errors).length) throw new ApiError('Certains champs sont à corriger.', 422, { fields: errors });
+  return { site, event, photo };
+}
+
+async function savePoster(body = {}) {
+  const { site, event, photo } = validatePoster(body);
+  await run(() => sb.rpc('save_poster', { p_site: site, p_event: event, p_photo: photo }));
+  return { ok: true, id: site.id };
+}
+
+// Photo d'un emplacement : même espace privé que les autres photos (dossier du compte), aucun lien public
+async function uploadPosterPhoto(id, blob) {
+  if (!isId(id)) throw new ApiError('Identifiant invalide.', 400);
+  const user = await currentUser();
+  if (!user) { onUnauthorized(); throw new ApiError('Session expirée : reconnectez-vous.', 401); }
+  const type = blob.type || 'image/jpeg';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) throw new ApiError('Format de photo non pris en charge (JPEG, PNG ou WebP).', 400);
+  await run(() => sb.storage.from('photos').upload(photoPath(user.id, id), blob, { contentType: type, upsert: true, cacheControl: '0' }));
+  return { ok: true, id, mime: type, bytes: blob.size };
+}
+
+async function deletePoster(id) {
+  if (!isId(id)) throw new ApiError('Emplacement introuvable.', 404);
+  const { data: photos } = await run(() => sb.from('poster_photos').select('id').eq('site_id', id));
+  const { data } = await run(() => sb.from('poster_sites').delete().eq('id', id).select('id'));
+  if (!data.length) throw new ApiError('Emplacement introuvable.', 404);
+  if (photos.length) await removePhotoFiles(photos.map((p) => p.id)).catch(() => {});
+  return { ok: true };
+}
+
+async function deletePosterPhoto(id) {
+  if (!isId(id)) throw new ApiError('Photo introuvable.', 404);
+  await run(() => sb.from('poster_photos').delete().eq('id', id));
+  await removePhotoFiles([id]).catch(() => {});
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------- Démo
 async function loadDemo() {
   let n = 0;
@@ -330,12 +419,35 @@ async function loadDemo() {
       }
     }
   }
+  await loadDemoPosters();
   return n;
+}
+
+// Affiches fictives (espace « Affiches publicitaires »), marquées « Démo » comme les biens
+export async function loadDemoPosters() {
+  const today = new Date();
+  const day = (ago) => { const d = new Date(today); d.setDate(d.getDate() - ago); return d.toLocaleDateString('sv-SE'); };
+  for (const p of DEMO_POSTERS) {
+    const id = uuid();
+    const { poses, retraits = [], ...site } = p;
+    const all = [...poses.map(([ago, qty]) => ({ kind: 'pose', ago, qty })), ...retraits.map(([ago, qty]) => ({ kind: 'retrait', ago, qty }))]
+      .sort((a, b) => b.ago - a.ago);
+    let first = true;
+    for (const e of all) {
+      await savePoster({ site: first ? { ...site, id, is_demo: true, position_source: 'manuel' } : { id, is_demo: true },
+        event: { id: uuid(), kind: e.kind, qty: e.qty, event_date: day(e.ago) } });
+      first = false;
+    }
+  }
+  return DEMO_POSTERS.length;
 }
 
 async function removeDemo() {
   const { data } = await run(() => sb.from('transactions').select('id').eq('is_demo', true));
-  return deleteTransactions(data.map((r) => r.id));
+  const n = await deleteTransactions(data.map((r) => r.id));
+  const { data: sites } = await run(() => sb.from('poster_sites').select('id').eq('is_demo', true));
+  for (const s of sites) await deletePoster(s.id);
+  return n;
 }
 
 // ---------------------------------------------------------------- Connexion
@@ -380,7 +492,7 @@ export async function api(path, { method = 'GET', body, raw } = {}) {
   const geoCall = async (fn) => {
     try { return await fn(); } catch (e) { throw e instanceof geo.GeoError ? new ApiError(e.message, 502) : e; }
   };
-  switch (`${method} /${seg[0]}${seg[1] && seg[0] !== 'units' && seg[0] !== 'photos' && seg[0] !== 'transactions' ? '/' + seg[1] : ''}`) {
+  switch (`${method} /${seg[0]}${seg[1] && seg[0] !== 'units' && seg[0] !== 'photos' && seg[0] !== 'transactions' && seg[0] !== 'posters' ? '/' + seg[1] : ''}`) {
     case 'GET /session': return { authenticated: Boolean(await currentUser()), appName: config.appName, tagline: config.tagline };
     case 'POST /login': return login(body || {});
     case 'POST /logout': return logout();
@@ -411,6 +523,13 @@ export async function api(path, { method = 'GET', body, raw } = {}) {
     }
     case 'GET /geo/reverse': return geoCall(() => geo.reverse(Number(q.get('lat')), Number(q.get('lng'))));
     case 'GET /backup/status': { const { data } = await run(() => sb.rpc('backup_status')); return data; }
+    case 'GET /posters': return listPosters();
+    case 'POST /posters':
+      if (seg[1] === 'save') return savePoster(body);
+      if (seg[1] === 'photo') return uploadPosterPhoto(seg[2], raw);
+      if (seg[1] === 'photo-delete') return deletePosterPhoto(seg[2]);
+      if (seg[1] === 'delete') return deletePoster(seg[2]);
+      break;
     case 'POST /demo/load': return { ok: true, loaded: await loadDemo() };
     case 'POST /demo/remove': return { ok: true, removed: await removeDemo() };
     default: break;

@@ -4,8 +4,8 @@
 import { sb, run, selectAll, photoBlob, currentUser, NetworkError, ApiError } from './api.js';
 
 const FORMAT = 'mypinmap-sauvegarde';
-const VERSION = 3; // v3 : caractéristiques et commercialisation par transaction. v2 : galerie. Les sauvegardes v1 et v2 restent lisibles.
-const TABLES = ['addresses', 'units', 'photos', 'transactions']; // ordre imposé par les liens entre tables
+const VERSION = 4; // v4 : affiches publicitaires (tables séparées). v3 : caractéristiques et commercialisation par transaction. v2 : galerie. Les sauvegardes v1 et v2 restent lisibles.
+const TABLES = ['addresses', 'units', 'photos', 'transactions', 'poster_sites', 'poster_events', 'poster_photos']; // ordre imposé par les liens entre tables
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 // ---------------------------------------------------------------- ZIP (sans compression)
@@ -101,8 +101,9 @@ export async function createBackup(onProgress = () => {}) {
   for (const t of TABLES) data[t] = (await selectAll(t, '*')).map(({ owner_id, ...row }) => row);
   const files = [];
   let i = 0;
-  for (const ph of data.photos) {
-    onProgress(`Photos ${++i}/${data.photos.length}…`);
+  const allPhotos = [...data.photos, ...data.poster_photos];
+  for (const ph of allPhotos) {
+    onProgress(`Photos ${++i}/${allPhotos.length}…`);
     const blob = await photoBlob(ph.id);
     files.push({ name: `photos/${ph.id}.${EXT[ph.mime] || 'jpg'}`, data: new Uint8Array(await blob.arrayBuffer()) });
   }
@@ -170,7 +171,28 @@ export async function restoreBackup(file, onProgress = () => {}) {
   await upsert('transactions', txs.map((t) => (t.photo_id && !ok.has(t.photo_id) ? { ...t, photo_id: null } : t)));
   onProgress('Galeries…');
   await upsert('photos', restored.filter((ph) => ph.transaction_id && txIds.has(ph.transaction_id)));
-  return { counts: m.counts, created_at: m.created_at, missingPhotos: missing, photos: restored.length };
+  // Affiches publicitaires (sauvegardes v4) : emplacements, poses et retraits, photos
+  let posterPhotos = 0, posterMissing = 0;
+  if (m.data.poster_sites?.length) {
+    onProgress('Affiches…');
+    await upsert('poster_sites', clean(m.data.poster_sites));
+    const sites = new Set(m.data.poster_sites.map((x) => x.id));
+    const { data: known } = await run(() => sb.from('poster_events').select('id').in('site_id', [...sites]));
+    const have = new Set(known.map((x) => x.id));
+    // les poses et retraits déjà présents ne sont pas renvoyés : le contrôle du nombre d'affiches en place reste juste
+    const evs = clean(m.data.poster_events || []).filter((e) => !have.has(e.id))
+      .sort((a, b) => a.event_date.localeCompare(b.event_date) || (a.kind === 'pose' ? -1 : 1));
+    for (const e of evs) await run(() => sb.from('poster_events').insert(e));
+    for (const ph of clean(m.data.poster_photos || [])) {
+      const name = fileOf(ph);
+      if (!entries.has(name)) { posterMissing++; continue; }
+      await run(() => sb.storage.from('photos').upload(`${user.id}/${ph.id}`, new Blob([entries.get(name)], { type: ph.mime }),
+        { contentType: ph.mime, upsert: true, cacheControl: '0' }));
+      await upsert('poster_photos', [ph]);
+      posterPhotos++;
+    }
+  }
+  return { counts: m.counts, created_at: m.created_at, missingPhotos: missing + posterMissing, photos: restored.length + posterPhotos };
 }
 
 // Sauvegarde v1/v2 (avant la phase 1) : les caractéristiques étaient sur le lot. Même règle que la mise à jour

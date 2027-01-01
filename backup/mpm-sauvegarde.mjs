@@ -21,7 +21,8 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawnSync, spawn } from 'node:child_process';
 
-const TABLES = ['addresses', 'units', 'photos', 'transactions'];
+// Références, puis espace « Affiches publicitaires » (tables séparées)
+const TABLES = ['addresses', 'units', 'photos', 'transactions', 'poster_sites', 'poster_events', 'poster_photos'];
 const HOST = 'mypinmap';
 const TAG = 'mypinmap';
 const KEEP = { daily: 30, monthly: 12 };
@@ -288,7 +289,10 @@ function verifyVersion(id = 'latest', dir) {
   if (extra.length) errors.push(`${extra.length} photo(s) hors manifeste`);
   const data = {};
   for (const t of TABLES) {
-    data[t] = JSON.parse(fs.readFileSync(path.join(root, 'donnees', `${t}.json`)));
+    const f = path.join(root, 'donnees', `${t}.json`);
+    // sauvegarde antérieure aux affiches : ces tables étaient simplement vides
+    if (!fs.existsSync(f) && manifest.tables[t] == null) { data[t] = []; continue; }
+    data[t] = JSON.parse(fs.readFileSync(f));
     if (data[t].length !== manifest.tables[t]) errors.push(`table ${t} : ${data[t].length} lignes au lieu de ${manifest.tables[t]}`);
   }
   const schema = JSON.parse(fs.readFileSync(path.join(root, 'donnees', 'schema.json')));
@@ -341,18 +345,20 @@ async function restaurer(o) {
     }
     const oldOwners = new Set(TABLES.flatMap((t) => v.data[t].map((r) => r.owner_id)));
     const map = (rows) => rows.map((r) => ({ ...r, owner_id: owner }));
-    const existing = Number(psql(base, `select (select count(*) from public.addresses) + (select count(*) from public.photos);`));
+    const existing = Number(psql(base, `select (select count(*) from public.addresses) + (select count(*) from public.photos) + (select count(*) from public.poster_sites);`));
     if (existing && !o.remplacer) fail(`La destination contient déjà ${existing} fiches : ajoutez --remplacer pour les remplacer par la sauvegarde.`);
 
     // Données : une seule transaction, horodatages d'origine conservés
     let sql = 'begin;\nset local session_replication_role = replica;\n';
-    if (o.remplacer) sql += 'delete from public.transactions; delete from public.photos; delete from public.units; delete from public.addresses;\n';
+    if (o.remplacer) sql += 'delete from public.poster_photos; delete from public.poster_events; delete from public.poster_sites; delete from public.transactions; delete from public.photos; delete from public.units; delete from public.addresses;\n';
     for (const t of TABLES) sql += `insert into public.${t} select * from jsonb_populate_recordset(null::public.${t}, ${lit(JSON.stringify(map(v.data[t])))}::jsonb);\n`;
     // contrôle des liens (les contraintes sont suspendues pendant le chargement)
     sql += `do $$ begin
       if exists (select 1 from public.units u left join public.addresses a on a.id = u.address_id where a.id is null)
         or exists (select 1 from public.transactions t left join public.units u on u.id = t.unit_id where u.id is null)
         or exists (select 1 from public.photos p left join public.transactions t on t.id = p.transaction_id where p.transaction_id is not null and t.id is null)
+        or exists (select 1 from public.poster_events e left join public.poster_sites s on s.id = e.site_id where s.id is null)
+        or exists (select 1 from public.poster_photos p left join public.poster_sites s on s.id = p.site_id where s.id is null)
       then raise exception 'Liens incohérents dans la sauvegarde'; end if; end $$;\ncommit;\n`;
     psql(base, sql);
     log(`Fiches restaurées : ${TABLES.map((t) => `${t} ${v.data[t].length}`).join(', ')}`);

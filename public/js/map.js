@@ -8,6 +8,16 @@ const ll = (a) => { const p = shownPos(a); return [p.lat, p.lng]; };
 let map, markersLayer, originLayer, baseLayers = {}, currentBase;
 const markers = new Map(); // addressId → marker
 let onSelectAddress = () => {};
+let space = 'biens';
+
+// Deux espaces sur la même carte : les repères des biens ne s'affichent pas dans l'espace « Affiches »
+export function setSpace(s) {
+  space = s;
+  if (!map) return;
+  for (const l of [markersLayer, originLayer]) {
+    if (s === 'biens') { if (!map.hasLayer(l)) l.addTo(map); } else map.removeLayer(l);
+  }
+}
 
 // Fond de plan du Service public de Wallonie (rendu dynamique, Web Mercator)
 const SpwLayer = L.TileLayer.extend({
@@ -38,6 +48,7 @@ export function initMap(el, { onSelect }) {
   originLayer = L.layerGroup().addTo(map);
   map.on('zoomend', () => renderMarkers(lastGroups, lastSelected));
   map.on('moveend', () => {
+    if (space !== 'biens') return; // la vue des affiches ne remplace pas celle des biens
     const c = map.getCenter();
     store.saveMapView({ lat: +c.lat.toFixed(6), lng: +c.lng.toFixed(6), zoom: map.getZoom() });
   });
@@ -172,7 +183,7 @@ export function fitTo(search, groups, { animate = true } = {}) {
   }
 }
 
-function paddingFor() {
+export function paddingFor() {
   const desktop = window.matchMedia('(min-width: 900px)').matches;
   return desktop ? { padding: [40, 40] } : { paddingTopLeft: [20, 20], paddingBottomRight: [20, 90] };
 }
